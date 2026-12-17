@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>IB → Податки Україна (ПДФО + ВЗ) — v4 (Wizard)</title>
+  <title>IB → Податки Україна (ПДФО + ВЗ) — 2026.2</title>
   <style>
     :root{
       --bg:#0b0f17;
@@ -387,13 +387,56 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
   *{ animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
+  .row > *, .field, .drop > *, .cards3 > *, .kpi > *, main, .card {min-width:0}
+  .status,.inlineHelp,.pill,.tag,.badge,.drop,summary,.small,button,.stepBtn {overflow-wrap:anywhere;white-space:normal}
+  .tableWrap {overflow:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+  #simStatus,#simFormulaExplain,#fxNeedSummary,#statusCalc {white-space:pre-line}
+  #tblSimCashflow:empty {display:none}
+  .wStep, #optionAudit, #simStatus {scroll-margin-top:85px}
+  .fxPrimary {display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+  #fxGaps {max-height:285px;overflow-y:auto;overflow-x:hidden}
+  #fxGaps input {box-sizing:border-box;width:100%;min-width:0;min-height:44px}
+  #fxGaps label {width:100%;box-sizing:border-box}
+  #fxApply, #fxImport {margin-top:8px}
+  .footerNav button + button {margin-left:6px}
+  #fxPaste {box-sizing:border-box;width:100%}
+  #fxGaps input:focus,#fxPaste:focus {border-color:var(--btn)}
+  #fxGaps label {display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,1fr);align-items:center;gap:8px;margin:8px 0}
+  #fxPaste {min-height:95px}
+  #optionAudit {white-space:pre-line;max-height:280px;overflow:auto}
+  @media(max-width:700px){
+    .row,.cards3,.kpi {grid-template-columns:minmax(0,1fr)!important}
+    .drop,.drop .actions,.fxPrimary {display:flex;flex-direction:column;align-items:stretch;gap:9px}
+    .drop .actions, .drop button,.fxPrimary button,.btns button, .drop .txt {width:100%;max-width:100%}
+    input:not([type=checkbox]),select,textarea {font-size:16px;min-width:0;max-width:100%}
+    button,.stepBtn,select {min-height:44px}
+    .stepper {display:grid;grid-template-columns:1fr 1fr;gap:5px}
+    .topbar{position:static}
+    .wStep,#optionAudit,#simStatus{scroll-margin-top:10px}
+    .fxPrimary button + button,.drop .actions button + button{margin-top:8px}
+    .badges{display:none}
+    h1 {font-size:18px}
+    main {padding-bottom:165px}
+    .card {padding:12px}
+    .miniPills,.btns {gap:7px;flex-wrap:wrap}
+    .pill {max-width:100%}
+    .status {font-size:13px}
+    .btns button + button,.stepBtn {margin-bottom:5px}
+    #fxManual,#fxPasteBox {scroll-margin-top:10px}
+    #fxGaps input {width:100%}
+    .footerNav{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+    .footerNav button {min-width:64px}
+    .tag {display:inline-block;max-width:100%}
+    table {font-size:13px}
+    .row > * {max-width:100%}
+  }
   </style>
 </head>
 
 <body>
 <header>
   <h1>
-    IB → Податки Україна (ПДФО + військовий збір) <span class="tag">v4 • Wizard • FIFO + НБУ</span>
+    IB → Податки Україна (ПДФО + військовий збір) <span class="tag">2026.2 • FIFO + НБУ</span>
   </h1>
   <p>
     Працює локально у браузері: завантажуєте CSV з IB → додаєте курси НБУ → отримуєте Ф1, ПДФО/ВЗ та експорт.
@@ -416,7 +459,7 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
 
   <div class="badges">
     <div class="badge good">✅ Дані обробляються локально</div>
-    <div class="badge" id="badgeMode">ℹ️ XLSX через CDN (онлайн)</div>
+    <div class="badge" id="badgeMode">XLSX без інтернету</div>
   </div>
 </div>
 
@@ -491,6 +534,13 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
   <section class="card wStep" data-step="2">
     <h2>Крок 2/4 — Курси НБУ для перерахунку у гривню</h2>
 
+    <label for="fxYear">Податковий рік для підбору курсів</label>
+    <select id="fxYear"></select>
+    <div class="fxPrimary">
+      <button id="btnDownloadFx" type="button" disabled>Отримати курси НБУ</button>
+      <button id="fxSave" class="secondary" type="button" disabled>Зберегти курси у файл</button>
+    </div>
+    <div class="inlineHelp">Запит до НБУ містить лише валюту та період. CSV залишається на пристрої. Коли всі дати заповнені, натисніть «Далі».</div>
     <div id="fileSchemeBanner" class="status warn hidden"></div>
 
     <div class="row">
@@ -508,13 +558,26 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
         <label>Статус завантажених курсів</label>
         <div id="fxStatus" class="status">Курси ще не завантажені.</div>
         <div class="inlineHelp">
-          Якщо «Завантажити НБУ» не працює, використайте fallback: посилання → збережіть JSON → «Підвантаж JSON‑файли».
+          Якщо НБУ не відповідає, відкрийте посилання нижче та вставте відповідь або заповніть пропуски вручну.
         </div>
       </div>
     </div>
 
     <div class="hr"></div>
 
+    <details id="fxManual">
+      <summary>Ввести відсутні курси вручну</summary>
+      <p class="inlineHelp">Гривень за 1 одиницю валюти. Введіть точний курс НБУ на кожну дату. Показано до 30 пропусків за раз.</p>
+      <div id="fxGaps"></div>
+      <button id="fxApply" type="button">Застосувати введені курси</button>
+    </details>
+    <details id="fxPasteBox" style="margin:10px 0">
+      <summary>Вставити з НБУ або Excel</summary>
+      <p class="inlineHelp">JSON НБУ або рядки з трьох колонок — дата, валюта, курс за одиницю. Розділювач — пробіл, табуляція або крапка з комою. Збіги за датою та валютою оновляться.</p>
+      <textarea id="fxPaste" placeholder="15.01.2026 USD 42,1234" aria-label="Курси з буфера"></textarea>
+      <button id="fxImport" type="button">Застосувати вставлене</button>
+    </details>
+    <div id="fxFeedback" role="status" class="status hidden"></div>
     <div class="drop" id="dropFx">
       <div class="txt">
         <div class="title">Перетягніть JSON‑файли курсів сюди</div>
@@ -522,16 +585,16 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
       </div>
       <div class="actions">
         <input id="fxFiles" type="file" accept="application/json,.json" multiple class="hidden" />
-        <button id="btnPickFx" class="secondary" type="button">Обрати JSON</button>
-        <button id="btnLoadFxFiles" class="secondary" type="button">Підвантаж JSON‑файли</button>
-        <button id="btnDownloadFx" type="button" disabled>Завантажити курси НБУ (і застосувати)</button>
+        <button id="btnPickFx" class="secondary" type="button">Обрати та застосувати JSON</button>
+        <button id="btnLoadFxFiles" class="hidden" type="button">Підвантаж JSON‑файли</button>
+
       </div>
     </div>
 
     <div class="miniPills">
       <div class="pill" id="fxFilesPill">JSON не обрано</div>
       <button class="copyBtn" id="btnClearFx" type="button" disabled>Очистити курси</button>
-      <button class="copyBtn" id="btnShowFxLinks" type="button" disabled>Показати посилання (fallback)</button>
+      <button class="copyBtn" id="btnShowFxLinks" type="button" disabled>Відкрити посилання НБУ</button>
       <button class="copyBtn" id="btnDownloadFxLinksFile" type="button" disabled>Завантажити файл посилань</button>
     </div>
 
@@ -546,7 +609,8 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
       <div class="field">
         <label>Податковий рік</label>
         <select id="taxYear">
-          <option value="2025" selected>2025</option>
+          <option value="2026" selected>2026</option>
+          <option value="2025">2025</option>
           <option value="2024">2024</option>
         </select>
       </div>
@@ -560,15 +624,17 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
 
     <div class="hr"></div>
 
-    <h3 class="small muted" style="margin:0 0 8px 0;">Ставки</h3>
+    <div class="status hidden" id="optionAudit"></div>
+    <div class="status warn" id="yearNotice" style="display:none"></div>
+    <h3 class="small muted" style="margin:0 0 8px 0;">Ставки для обраного року</h3>
     <div class="row">
       <div class="field">
         <label>ПДФО на інвестприбуток (0.18)</label>
         <input id="pitInvestRate" type="number" step="0.01" value="0.18" />
       </div>
       <div class="field">
-        <label>Військовий збір на інвестприбуток (0.05)</label>
-        <input id="milInvestRate" type="number" step="0.01" value="0.05" />
+        <label>Військовий збір на інвестприбуток</label>
+        <input id="milInvestRate" type="number" step="0.001" value="0.05" />
       </div>
     </div>
 
@@ -578,8 +644,8 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
         <input id="pitDivRate" type="number" step="0.01" value="0.09" />
       </div>
       <div class="field">
-        <label>Військовий збір на дивіденди (0.05)</label>
-        <input id="milDivRate" type="number" step="0.01" value="0.05" />
+        <label>Військовий збір на дивіденди</label>
+        <input id="milDivRate" type="number" step="0.001" value="0.05" />
       </div>
     </div>
 
@@ -696,7 +762,7 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
     </details>
 
     <div class="inlineHelp">
-      XLSX‑експорт використовує SheetJS через CDN. Якщо інтернет недоступний — користуйтеся CSV або друком.
+      Експорт XLSX і CSV працює локально. Вкладка «Опціони» містить перелік подій та припущення моделі.
     </div>
   </section>
 
@@ -777,20 +843,21 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
         </div>
 
         <div class="field">
-          <label>Податкові роки для моделювання</label>
+          <label>Роки визначаються датами операцій</label>
           <div class="row" style="grid-template-columns:1fr 1fr;">
             <div class="field">
               <label class="small muted">Рік A (продаж/купівля)</label>
-              <select id="simYearA">
-                <option value="2025" selected>2025</option>
+              <select id="simYearA" disabled>
+                <option value="2026" selected>2026</option>
+                <option value="2025">2025</option>
                 <option value="2024">2024</option>
-                <option value="2026">2026</option>
               </select>
             </div>
             <div class="field">
               <label class="small muted">Рік B (закриття/виконання опціону)</label>
-              <select id="simYearB">
+              <select id="simYearB" disabled>
                 <option value="">— (той самий рік)</option>
+                <option value="2027">2027 (прогноз)</option>
                 <option value="2026">2026</option>
                 <option value="2025">2025</option>
                 <option value="2024">2024</option>
@@ -864,8 +931,8 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
           <div class="field">
             <label>Як рахувати netCash</label>
             <select id="simSellCalcMode">
-              <option value="AUTO" selected>Авто: netCash = qty*price + fee (для продажу)</option>
-              <option value="MANUAL">Я ввожу netCash вручну (ігнорувати ціну)</option>
+              <option value="AUTO">Авто: netCash = qty*price + fee (для продажу)</option>
+              <option value="MANUAL" selected>Я ввожу netCash вручну (ігнорувати ціну)</option>
             </select>
           </div>
         </div>
@@ -878,7 +945,7 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
 
       <div class="hr"></div>
 
-      <h3 class="small muted" style="margin:0 0 8px 0;">2) Купівля Call (щоб зберегти експозицію)</h3>
+      <h3 class="small muted" style="margin:0 0 8px 0;">2) Опціон Call або Put</h3>
 
       <div class="row">
         <div class="field">
@@ -897,11 +964,11 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
 
       <div class="row">
         <div class="field">
-          <label>Дата купівлі опціону</label>
+          <label>Дата відкриття опціону</label>
           <input id="simOptBuyDate" type="text" placeholder="YYYY-MM-DD" />
         </div>
         <div class="field">
-          <label>Експірація</label>
+          <label>Дата виконання, призначення або експірації</label>
           <input id="simOptExpiry" type="text" placeholder="YYYY-MM-DD" />
         </div>
       </div>
@@ -913,7 +980,7 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
         </div>
         <div class="field">
           <label>Контрактів</label>
-          <input id="simOptContracts" type="number" step="1" value="1" />
+          <input id="simOptContracts" type="number" step="1" value="0" />
         </div>
       </div>
 
@@ -949,8 +1016,19 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
 
       <div class="hr"></div>
 
-      <h3 class="small muted" style="margin:0 0 8px 0;">3) Експірація опціону (єдиний сценарій)</h3>
+      <h3 class="small muted" style="margin:0 0 8px 0;">3) Як завершиться опціон</h3>
 
+<label for="simOutcome">Подія на вказану дату</label>
+<select id="simOutcome" style="width:100%">
+<option value="EXPIRE">Куплений · без виконання</option>
+<option value="SHORT_EXPIRE">Проданий · без призначення</option>
+<option value="EXERCISE">Куплений · виконання з поставкою</option>
+<option value="ASSIGN">Проданий · призначення з поставкою</option>
+<option value="CASH">Куплений · грошовий розрахунок</option>
+<option value="SHORT_CASH">Проданий · грошовий розрахунок</option>
+</select>
+<div class="inlineHelp">Вкажіть фактичну дату події, включно з достроковим виконанням. Для окремого опціону без попереднього продажу акцій увімкніть режим нижче.</div>
+<label><input id="onlyOpt" type="checkbox"> Лише опціон, без продажу на кроці 1 сценарію</label>
 <div id="simExpiryWrap">
   <div class="row">
     <div class="field">
@@ -966,23 +1044,8 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
   </div>
 
   <div class="status mono" style="margin:10px 0 8px 0;">
-  Формула (грн, куплений опціон до експірації):
-
-  Q = Mult × N
-
-  Payoff_ccy = max(0, S − K) × Q   (Call)
-  Payoff_ccy = max(0, K − S) × Q   (Put)
-
-  P/L_uah = Payoff_ccy × FX_exp − P × Q × FX_buy + fee × FX_buy
-</div>
-
-<div class="inlineHelp">
-  Де <span class="mono">P</span> — премія (ціна опціону) за <b>1 акцію</b> базового активу (як котирується в IB),
-  <span class="mono">S</span> — ціна базового активу на дату експірації, <span class="mono">K</span> — strike,
-  <span class="mono">fee</span> — комісія за купівлю опціону (зазвичай від'ємна в IB),
-  <span class="mono">FX_buy</span>/<span class="mono">FX_exp</span> — курс НБУ валюти опціону на дату купівлі/експірації.
-  У підсумку нижче показуємо дві події cashflow по датах, щоб можна було перевірити розрахунок “на око”.
-</div>
+  Премія = ціна × множник × контракти. Поставка за страйком не створює грошової виплати за опціоном. Новий лот акцій сам по собі не дає реалізованого прибутку. Для грошового розрахунку використовується внутрішня вартість.
+  </div>
 </div>
 
 <div class="btns">
@@ -998,9 +1061,7 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
 <details id="simCashflowDetails" class="hidden" open style="margin-top:10px;">
   <summary>Розклад cashflow та формула (для перевірки)</summary>
   <div class="inlineHelp">
-    Тут показано дві події: витрата премії на дату купівлі та payoff на дату експірації.
-    Премія конвертується у грн за курсом НБУ на дату купівлі (<span class="mono">FX_buy</span>),
-    payoff — за курсом на дату експірації (<span class="mono">FX_exp</span>).
+    Премію враховано один раз. Результат за поставленими акціями показано окремо в подіях сценарію.
   </div>
   <div class="tableWrap" style="margin-top:8px;"><table id="tblSimCashflow"></table></div>
   <div id="simFormulaExplain" class="status mono" style="margin-top:10px;"></div>
@@ -1049,6 +1110,7 @@ td.num.zero{ color: var(--muted); opacity: 0.85; }
 
 
 <script>
+if (!String.prototype.replaceAll) String.prototype.replaceAll = function(a,b){return this.split(a).join(b)};
 /* =========================
    Helpers
 ========================= */
@@ -1110,7 +1172,7 @@ function downloadBlob(filename, mime, textOrBlob) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 function toCsv(rows) {
   const esc = (v) => {
@@ -1118,7 +1180,7 @@ function toCsv(rows) {
     if (/[",\n\r]/.test(s)) return '"' + s.replaceAll('"','""') + '"';
     return s;
   };
-  return rows.map(r => r.map(esc).join(",")).join("\n");
+  return "\uFEFF" + rows.map(r => r.map(esc).join(",")).join("\n");
 }
 async function copyText(text) {
   try {
@@ -1152,7 +1214,7 @@ function showToast(msg, type="info", timeout=3600){
   const t = document.createElement("div");
   t.className = `toast ${type}`;
   t.textContent = String(msg || "");
-  c.appendChild(t);
+  c.innerHTML="";c.appendChild(t);
 
   // make it screen-reader visible through ariaLive
   announce(msg);
@@ -1271,7 +1333,7 @@ function parsePeriodRange(s){
   return { start:a, end:b };
 }
 function parseIBDateTime(s) {
-  const t = String(s).trim();
+  const t = String(s).trim().replace(/^(\d{4}-\d\d-\d\d)[ T](\d\d:)/,"$1, $2");
   const parts = t.split(",").map(x => x.trim());
   const date = parts[0];
   const time = parts[1] ? parts[1] : "00:00:00";
@@ -1438,14 +1500,25 @@ function parseFlexReport(rows, fileName) {
 
       const qty = parseNumber(obj["Quantity"]);
       const tPrice = parseNumber(obj["T. Price"]);
+      const codes=String(obj.Code||obj["Codes"]||"").split(/[;,\s]+/).filter(Boolean);
+      const event=codes.find(c=>["Ep","Ex","A"].includes(c))||"";
+      if(codes.includes("GEA")) throw Error("GEA: потрібна ручна звірка взаємозаліку опціонів.");
       const proceeds = parseNumber(obj["Proceeds"]);
       const comm = parseNumber(obj["Comm/Fee"]) ?? 0;
 
-      if (!currency || !symbolRaw || !dtRaw || qty === null || proceeds === null) continue;
+      if(!/^[A-Z]{3}$/.test(currency)&&symbolRaw&&dtRaw)throw Error("Перевірте валюту "+currency);
+      if (!currency || !symbolRaw || !dtRaw || qty === null || proceeds === null) {
+        if(event || (/option/i.test(assetCategory)&&symbolRaw))throw Error("Неповні дані опціону в Trades, рядок "+(rowIndex+1)+". Перевірте Quantity та Proceeds.");
+        continue;
+      }
 
       const { iso, tradeDate } = parseIBDateTime(dtRaw);
       const ak = makeAssetKey(assetCategory, currency, symbolRaw);
-      const netCash = (proceeds ?? 0) + (comm ?? 0);
+      if(!isIsoDate(tradeDate))throw Error("Некоректна дата Trades: "+dtRaw);
+      if(/option/i.test(assetCategory)&&ak.kind!=="OPTION")throw Error("Невідомий формат опціону: "+symbolRaw);
+      if(ak.kind==="OPTION" && (!Number.isInteger(qty)||!qty||!isIsoDate(ak.instrument.expiry)))throw Error("Перевірте дату та кількість контрактів "+symbolRaw);
+      if(ak.kind==="OPTION" && !event && !proceeds)throw Error(symbolRaw+" — нульова операція без коду Ep, Ex або A. Завантажте звіт з колонкою Code.");
+      const netCash = proceeds + comm;
 
       st.trades.push({
         id:`${fileName}:Trades:${rowIndex+1}`,
@@ -1455,7 +1528,7 @@ function parseFlexReport(rows, fileName) {
         quantity:qty,
         tradePrice:tPrice,
         proceeds,
-        commission:comm,
+        event, opening:codes.includes("O"), closing:codes.includes("C"), commission:comm,
         netCash,
       });
       continue;
@@ -1549,7 +1622,7 @@ function parseFlexReport(rows, fileName) {
   }
   for (const [assetKey, arr] of byAsset.entries()) {
     const first = arr[0];
-    if (first && first.quantity < 0) {
+    if (first && first.quantity < 0 && first.asset.kind!=="OPTION") {
       warn(st,"INSUFFICIENT_HISTORY_FOR_FIFO",
         `Актив ${assetKey}: перша угода у файлі — SELL. Якщо це не шорт, для коректного FIFO потрібна більш рання історія.`,
         {assetKey}
@@ -1655,19 +1728,14 @@ function fxCurrenciesLoaded(){ return Array.from(fxStore.maps.keys()).sort(); }
 
 function fxRateSync(currency, isoDate) {
   const ccy = String(currency||"").toUpperCase();
-  if (!ccy || ccy === "UAH") return 1;
+  if (!ccy) return null;
+  if (ccy === "UAH") return 1;
 
   const mp = fxStore.maps.get(ccy);
   if (!mp) return null;
 
   if (mp.has(isoDate)) return mp.get(isoDate);
 
-  // fallback: попередній доступний курс (вихідні/свята), рахуємо в UTC щоб уникнути зсуву дат
-  const FALLBACK_DAYS = 31;
-  for (let i = 1; i <= FALLBACK_DAYS; i++) {
-    const iso = isoAddDays(isoDate, -i);
-    if (mp.has(iso)) return mp.get(iso);
-  }
   return null;
 }
 
@@ -1690,7 +1758,8 @@ function fxRateForModel(ccy, isoDate, manualRate){
   const m = Number(manualRate);
   if (Number.isFinite(m) && m > 0) return {rate:m, source:"MANUAL"};
   const r = fxRateSync(key, isoDate);
-  if (r) return {rate:r, source:"NBU"};
+  if (r) return {rate:r, source:"курс із таблиці"};
+  if(isoDate<=new Date().toISOString().slice(0,10))return {rate:null,source:"MISSING"};
   const latest = fxLatestRate(key);
   if (latest.rate) return {rate:latest.rate, source:`LATEST:${latest.date}`};
   return {rate:null, source:"MISSING"};
@@ -1698,21 +1767,22 @@ function fxRateForModel(ccy, isoDate, manualRate){
 
 
 function loadFxFromBundle(bundle) {
-  fxStore.maps.clear();
   const currencies = [];
   for (const [ccy0, dateMap] of Object.entries(bundle.currencies || {})) {
     const ccy = String(ccy0).toUpperCase();
+    if(!/^[A-Z]{3}$/.test(ccy))throw Error("Перевірте валюту");
     const mp = new Map();
     for (const [d, r] of Object.entries(dateMap || {})) {
       const rate = Number(r);
-      if (!Number.isFinite(rate)) continue;
-      mp.set(d, rate);
+      if (!Number.isFinite(rate) || rate <= 0) continue;
+      if (isIsoDate(d)) mp.set(d, rate);
     }
     if (mp.size) {
-      fxStore.maps.set(ccy, mp);
+      fxStore.maps.set(ccy, new Map([...(fxStore.maps.get(ccy)||[]), ...mp]));
       currencies.push(ccy);
     }
   }
+  if (!currencies.length) throw Error("Порожній файл курсів");
   fxStore.meta.provider = "BUNDLE";
   fxStore.meta.range = bundle.range || null;
   fxStore.meta.currencies = currencies.sort();
@@ -1721,19 +1791,18 @@ function loadFxFromBundle(bundle) {
 
 function loadFxFromNbuArray(nbuArray) {
   if (!Array.isArray(nbuArray)) throw new Error("JSON НБУ: очікую масив.");
-  let ccy = null;
-  for (const it of nbuArray) { if (it && it.cc) { ccy = String(it.cc).toUpperCase(); break; } }
-  if (!ccy) throw new Error("JSON НБУ: не знайдено код валюти (поле cc).");
-
-  const mp = fxStore.maps.get(ccy) ?? new Map();
+  let loaded = 0;
   for (const it of nbuArray) {
+    const ccy = String(it?.cc || "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(ccy)) continue;
     const iso = ddmmyyyy_to_iso(it.exchangedate);
-    if (!iso) continue;
-    const rate = Number(it.rate);
-    if (!Number.isFinite(rate)) continue;
-    mp.set(iso, rate);
+    const rate = Number(it.rate_per_unit ?? (Number(it.rate) / Number(it.units ?? 1)));
+    if (!isIsoDate(iso) || !Number.isFinite(rate) || rate <= 0) continue;
+    if (!fxStore.maps.has(ccy)) fxStore.maps.set(ccy, new Map());
+    fxStore.maps.get(ccy).set(iso, rate);
+    loaded++;
   }
-  fxStore.maps.set(ccy, mp);
+  if (!loaded) throw new Error("Не знайдено коректних курсів НБУ.");
   fxStore.meta.provider = fxStore.meta.provider || "NBU_FILES";
   fxStore.meta.loadedAt = new Date().toISOString();
 }
@@ -1786,14 +1855,10 @@ async function downloadNbuFxBundleOnline(needs, progressCb) {
     const url = buildNbuRangeUrl(ccy, needs.startIso, needs.endIso);
 
     let res;
-    try { res = await fetch(url); }
+    try { const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),18000); try {res=await fetch(url,{signal:ctrl.signal})} finally {clearTimeout(timer)} }
     catch {
       throw new Error(
-        `Не вдалося завантажити курси НБУ автоматично (Failed to fetch).\n\n`+
-        `Що робити:\n`+
-        `1) Натисніть “Показати посилання (fallback)” і збережіть JSON вручну\n`+
-        `2) Або відкрийте HTML через локальний сервер: python -m http.server 8000\n\n`+
-        `URL: ${url}`
+        "НБУ не відповідає. Відкрийте посилання, скопіюйте JSON і виберіть «Вставити з НБУ або Excel». Для кількох дат можна ввести курс вручну."
       );
     }
     if (!res.ok) throw new Error(`НБУ: HTTP ${res.status} для ${ccy}`);
@@ -1801,10 +1866,11 @@ async function downloadNbuFxBundleOnline(needs, progressCb) {
     const data = await res.json();
     const map = {};
     for (const it of data) {
+      if(String(it.cc).toUpperCase()!==ccy)continue;
       const iso = ddmmyyyy_to_iso(it.exchangedate);
-      if (!iso) continue;
-      const rate = Number(it.rate);
-      if (!Number.isFinite(rate)) continue;
+      if (!isIsoDate(iso)) continue;
+      const rate = Number(it.rate_per_unit ?? (Number(it.rate) / Number(it.units ?? 1)));
+      if (!Number.isFinite(rate) || rate <= 0) continue;
       map[iso] = rate;
     }
     if (Object.keys(map).length === 0) throw new Error(`НБУ: порожні дані для ${ccy}.`);
@@ -1825,6 +1891,7 @@ function computeFxNeeds(statement, taxYear) {
   let maxDate = null;
 
   for (const t of statement.trades) {
+    if(t.tradeDate>taxYear+"-12-31")continue;
     minDate = minIso(minDate, t.tradeDate);
     maxDate = maxIso(maxDate, t.tradeDate);
   }
@@ -1843,7 +1910,7 @@ function computeFxNeeds(statement, taxYear) {
 
   // positions might extend the needed range to the report's "as of" date
   const asOf = statement.meta.asOfDate || statement.meta.periodEnd;
-  if (asOf) {
+  if (asOf && statement.positions.length) {
     minDate = minIso(minDate, asOf);
     maxDate = maxIso(maxDate, asOf);
   }
@@ -1852,15 +1919,14 @@ function computeFxNeeds(statement, taxYear) {
   if (!minDate) minDate = statement.meta.periodStart || `${taxYear}-01-01`;
   if (!maxDate) maxDate = statement.meta.periodEnd || `${taxYear}-12-31`;
 
-  // IMPORTANT: small buffer backwards so weekends/holidays can fallback to a prior working day
-  const BUFFER_DAYS = 14;
+  const BUFFER_DAYS = 0; // require the official rate for each date
   const startIso = minDate ? isoAddDays(minDate, -BUFFER_DAYS) : minDate;
 
   const cur = new Set();
-  for (const t of statement.trades) cur.add(t.currency);
+  for (const t of statement.trades) if(t.tradeDate<=taxYear+"-12-31")cur.add(t.asset.currency);
   for (const ci of statement.cashIncomes) if (ci.date && String(ci.date).startsWith(yPrefix)) cur.add(ci.currency);
   for (const w of statement.withholdings) if (w.date && String(w.date).startsWith(yPrefix)) cur.add(w.currency);
-  for (const p of statement.positions) cur.add(p.currency);
+  for (const p of statement.positions) cur.add(p.asset.currency);
 
   cur.delete("UAH");
   return { currencies: [...cur].sort(), startIso, endIso: maxDate, bufferDays: BUFFER_DAYS };
@@ -1878,8 +1944,8 @@ function buildFxLinksHtml(needs) {
     `Валюти: <span class="mono">${escapeHtml(needs.currencies.join(", ") || "—")}</span><br/><br/>`,
     `<b>Як зробити офлайн‑курси:</b><br/>`,
     `1) Відкрийте кожне посилання<br/>`,
-    `2) Збережіть JSON (наприклад USD.json, EUR.json)<br/>`,
-    `3) Підвантажте файли у кроці 2<br/><br/>`,
+    `2) Скопіюйте відповідь або збережіть JSON<br/>`,
+    `3) Вставте текст або виберіть файли на кроці 2<br/><br/>`,
   ].join("");
 
   return intro + items.join("<br/>");
@@ -1921,44 +1987,27 @@ function getFxCoverageReport(statement, taxYear) {
     needDates.get(C).add(date);
   };
 
-  for (const t of statement.trades) add(t.asset.currency, t.tradeDate);
+  for (const t of statement.trades) if(t.tradeDate<=taxYear+"-12-31"&&t.netCash!==0)add(t.asset.currency, t.tradeDate);
 
   const yPrefix = String(taxYear) + "-";
   for (const ci of statement.cashIncomes) if (ci.date && ci.date.startsWith(yPrefix)) add(ci.currency, ci.date);
   for (const w of statement.withholdings) if (w.date && w.date.startsWith(yPrefix)) add(w.currency, w.date);
 
-  const asOf = statement.meta.asOfDate || statement.meta.periodEnd;
-  if (asOf) for (const p of statement.positions) add(p.asset.currency, asOf);
+  // An indicative valuation of open positions must not block the annual tax return.
 
   const missing = [];
-  for (const [ccy, set] of needDates.entries()) {
-    if (!fxStore.maps.has(ccy)) {
-      missing.push(`${ccy} @ (немає даних по валюті)`);
-      if (missing.length >= 30) break;
-      continue;
-    }
-    for (const d of set.values()) {
-      const r = fxRateSync(ccy, d);
-      if (!r) {
-        missing.push(`${ccy} @ ${d}`);
-        if (missing.length >= 30) break;
-      }
-    }
-    if (missing.length >= 30) break;
+  let required = 0;
+  for (const [ccy, set] of needDates) for (const d of [...set].sort()) {
+    required++;
+    if (!fxRateSync(ccy,d)) missing.push(ccy+" @ "+d);
   }
-
-  // простий % по валютах (не по датах) — для UX
-  const loaded = fxCurrenciesLoaded();
-  const needCount = needs.currencies.length;
-  const loadedCount = needs.currencies.filter(c => loaded.includes(String(c).toUpperCase())).length;
-  const pct = Math.round((loadedCount / Math.max(1, needCount)) * 100);
-
+  const pct = missing.length ? Math.floor(100*(required-missing.length)/required) : 100;
   return {
     ready: missing.length === 0,
     pct,
     needs,
     missing,
-    missingText: missing.length ? ("Приклади пропусків:\n• " + missing.join("\n• ")) : "Курси виглядають повними ✅"
+    required, missingText: missing.length ? ("Бракує курсів: " + missing.length + ". Перші дати: " + missing.slice(0,3).join(", ")) : "Курси виглядають повними ✅"
   };
 }
 
@@ -1981,7 +2030,7 @@ async function fifoInUAH(trades) {
     const assetKey = tr.asset.assetKey;
     const date = tr.tradeDate;
 
-    const rate = fxRateSync(tr.asset.currency, date);
+    const rate = tr.netCash===0 ? 1 : fxRateSync(tr.asset.currency, date);
     if (!rate) throw new Error(`Немає курсу для ${tr.asset.currency} на ${date}.`);
 
     let qtyRem = tr.quantity;
@@ -2147,8 +2196,8 @@ async function computeWithholdingOnDivUAH(statement, settings) {
   const items = statement.withholdings.filter(w => {
     if (!w.date || !w.date.startsWith(y)) return false;
     const d = String(w.description || "").toLowerCase();
+    if (d.includes("payment in lieu")) return settings.treatPILasDividend;
     if (d.includes("dividend")) return true;
-    if (settings.treatPILasDividend && d.includes("payment in lieu")) return true;
     return false;
   });
 
@@ -2156,9 +2205,9 @@ async function computeWithholdingOnDivUAH(statement, settings) {
   for (const w of items) {
     const r = fxRateSync(w.currency, w.date);
     if (!r) throw new Error(`Немає курсу для ${w.currency} на ${w.date} (утримання).`);
-    totalUAH += Math.abs(w.amount) * r;
+    totalUAH -= w.amount * r; // IB refunds are positive
   }
-  return { items, totalUAH };
+  return { items, totalUAH: Math.max(0, totalUAH) };
 }
 
 /* =========================
@@ -2221,16 +2270,40 @@ function firstN(arr,n){ return arr.slice(0, Math.min(n, arr.length)); }
 /* =========================
    Exports
 ========================= */
-async function ensureSheetJS() {
-  if (window.XLSX) return true;
-  return new Promise((resolve) => {
-    const s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
-    s.onload = () => resolve(true);
-    s.onerror = () => resolve(false);
-    document.head.appendChild(s);
+// Standalone OOXML writer for this report. Store UTF-8 XML parts in an uncompressed ZIP.
+function workbookBlob(sheets){
+  const root="http://schemas.openxmlformats.org/", ss=root+"spreadsheetml/2006/main", rel=root+"officeDocument/2006/relationships";
+  const ns='xmlns="'+ss+'" xmlns:r="'+rel+'"';
+  const files={}, enc=new TextEncoder(),xml=s=>escapeHtml(String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,""));
+  const types="application/vnd.openxmlformats-officedocument.spreadsheetml.";
+  const relationships=body=>'<Relationships xmlns="'+root+'package/2006/relationships">'+body+'</Relationships>';
+  files["_rels/.rels"]=relationships('<Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/>');
+  files["[Content_Types].xml"]='<Types xmlns="'+root+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="'+types+'sheet.main+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="'+types+'worksheet+xml"/>').join("")+'</Types>';
+  files["xl/workbook.xml"]='<workbook '+ns+'><sheets>'+sheets.map(({name},i)=>'<sheet name="'+xml(name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join("")+'</sheets></workbook>';
+  files["xl/_rels/workbook.xml.rels"]=relationships(sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+rel+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join(""));
+  sheets.forEach(({rows,cols},i)=>{
+    const columns=cols.map(({wch},j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+wch+'" customWidth="1"/>').join("");
+    const data=rows.map((row,k)=>'<row r="'+(k+1)+'">'+row.map((v,j)=>{
+      const tag='<c r="'+String.fromCharCode(65+j)+(k+1)+'"';
+      if(typeof v==="string"&&/^-?\d{1,3}('\d{3})*\.\d\d$/.test(v))v=Number(v.split("'").join(""));
+      return Number.isFinite(v)?tag+'><v>'+v+'</v></c>':tag+' t="inlineStr"><is><t>'+xml(v??"")+'</t></is></c>';
+    }).join("")+'</row>').join("");
+    files["xl/worksheets/sheet"+(i+1)+".xml"]='<worksheet '+ns+'><cols>'+columns+'</cols><sheetData>'+data+'</sheetData></worksheet>';
   });
+  const crcTable=Array.from({length:256},(_,x)=>{for(let j=0;j<8;j++)x=(x>>>1)^((x&1)?0xedb88320:0);return x});
+  const u16=v=>[v&255,v>>>8&255],u32=v=>[...u16(v),...u16(v>>>16)];
+  const parts=[],dir=[];let off=0,len=0,count=0;
+  for(const [path,content] of Object.entries(files)){
+    const name=enc.encode(path),bytes=enc.encode(content);let crc=-1;
+    for(const b of bytes)crc=crcTable[(crc^b)&255]^(crc>>>8);
+    const fields=[20,0,0,0,0,0,0,0,33,0,...u32(~crc),...u32(bytes.length),...u32(bytes.length),...u16(name.length),0,0];
+    const local=Uint8Array.from([80,75,3,4,...fields,...name]);
+    const entry=Uint8Array.from([80,75,1,2,20,0,...fields,...Array(10).fill(0),...u32(off),...name]);
+    parts.push(local,bytes);dir.push(entry);off+=local.length+bytes.length;len+=entry.length;count++;
+  }
+  return new Blob([...parts,...dir,Uint8Array.from([80,75,5,6,0,0,0,0,...u16(count),...u16(count),...u32(len),...u32(off),0,0])],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
 }
+
 
 function exportCsvF1AndOps(f1) {
   const f1Rows = [
@@ -2240,7 +2313,7 @@ function exportCsvF1AndOps(f1) {
   downloadBlob(`F1_${f1.taxYear}.csv`, "text/csv;charset=utf-8", toCsv(f1Rows));
 
   const header = ["Дата закриття","assetKey","К-ть (abs)","Дохід (грн)","Витрати (грн)","Результат (грн)"];
-  const dataRows = f1.operations.map(o => [o.closeDate, o.assetKey, o.qtyAbs, fmt2(o.incomeUAH), fmt2(o.costUAH), fmt2(o.resultUAH)]);
+  const dataRows = f1.operations.map(o => [o.closeDate, o.assetKey, o.qtyAbs, o.incomeUAH, o.costUAH, o.resultUAH]);
 
   const MAX_DATA_ROWS_PER_FILE = 900000;
   if (dataRows.length <= MAX_DATA_ROWS_PER_FILE) {
@@ -2406,14 +2479,7 @@ function buildDeclarationHintsAoA(statement, f1, taxSummary, settings) {
 }
 
 async function exportXlsx(statement, f1, taxSummary, settings) {
-  const ok = await ensureSheetJS();
-  if (!ok || !window.XLSX) {
-    showToast("Не вдалося завантажити XLSX (можливо, немає інтернету). Використайте CSV або друк.", "error", 5200);
-    return;
-  }
-  const XLSX = window.XLSX;
-  const wb = XLSX.utils.book_new();
-
+  const wb=[];
   // Summary
   const sum = [
     [`Підсумок ${f1.taxYear}`],
@@ -2442,15 +2508,15 @@ async function exportXlsx(statement, f1, taxSummary, settings) {
     ["ВЗ всього", fmt2(taxSummary.totals.milUAH)],
     ["Всього до сплати", fmt2(taxSummary.totals.totalUAH)],
   ];
-  const wsSum = XLSX.utils.aoa_to_sheet(sum);
+  const wsSum = {rows:sum};
   wsSum["!cols"] = [{wch:30},{wch:28}];
-  XLSX.utils.book_append_sheet(wb, wsSum, "Summary");
+  wb.push({rows:wsSum.rows,cols:wsSum["!cols"],name:"Summary"});
 
   // Declaration
   const declAoA = buildDeclarationHintsAoA(statement, f1, taxSummary, settings);
-  const wsDecl = XLSX.utils.aoa_to_sheet(declAoA);
+  const wsDecl = {rows:declAoA};
   wsDecl["!cols"] = [{wch:70},{wch:22},{wch:45}];
-  XLSX.utils.book_append_sheet(wb, wsDecl, "Декларація");
+  wb.push({rows:wsDecl.rows,cols:wsDecl["!cols"],name:"Декларація"});
 
   // F1
   const f1Head = [
@@ -2471,9 +2537,9 @@ async function exportXlsx(statement, f1, taxSummary, settings) {
     ["ПДФО", fmt2(f1.investTaxes.pitUAH)],
     ["Військовий збір", fmt2(f1.investTaxes.milUAH)],
   ];
-  const wsF1 = XLSX.utils.aoa_to_sheet([...f1Head, ...f1Rows, ...f1Totals]);
+  const wsF1 = {rows:[...f1Head, ...f1Rows, ...f1Totals]};
   wsF1["!cols"] = [{wch:6},{wch:10},{wch:65},{wch:18},{wch:18},{wch:18},{wch:38}];
-  XLSX.utils.book_append_sheet(wb, wsF1, "F1");
+  wb.push({rows:wsF1.rows,cols:wsF1["!cols"],name:"F1"});
 
   // Ops — split across sheets (no truncation)
   const EXCEL_MAX_ROWS = 1048576;
@@ -2494,14 +2560,16 @@ async function exportXlsx(statement, f1, taxSummary, settings) {
       ["Дата закриття","assetKey","К-ть (abs)","Дохід (грн)","Витрати (грн)","Результат (грн)"],
       ...slice.map(o => [o.closeDate, o.assetKey, o.qtyAbs, fmt2(o.incomeUAH), fmt2(o.costUAH), fmt2(o.resultUAH)])
     ];
-    const wsOps = XLSX.utils.aoa_to_sheet(opsAoA);
+    const wsOps = {rows:opsAoA};
     wsOps["!cols"] = [{wch:12},{wch:42},{wch:12},{wch:18},{wch:18},{wch:18}];
 
     const sheetName = (parts === 1) ? "Ops" : `Ops_${p+1}`;
-    XLSX.utils.book_append_sheet(wb, wsOps, sheetName);
+    wb.push({rows:wsOps.rows,cols:wsOps["!cols"],name:sheetName});
   }
 
-  XLSX.writeFile(wb, `IB_Taxes_${f1.taxYear}_F1.xlsx`);
+  wb.push({name:"Опціони",cols:[{wch:115}],rows:[["Біржові опціони · премія врахована при закритті, поставка акцій окремо за страйком."],["Перевірте рік визнання та первинні документи."],...verifyOptions(statement,f1.taxYear).notes.map(t=>[t])]});
+  const blob=workbookBlob(wb);
+  downloadBlob("IB_Taxes_"+f1.taxYear+"_F1.xlsx",blob.type,blob);
 }
 
 /* =========================
@@ -2511,7 +2579,7 @@ async function computeTopLosers(statement, asOfDate, topN, netProfitUAH, pitRate
   const scored = [];
   for (const p of statement.positions) {
     const r = fxRateSync(p.asset.currency, asOfDate);
-    if (!r) continue;
+    if (!r) throw Error("Для оцінки позицій додайте курс "+p.asset.currency+" на "+asOfDate+" у кроці 2.");
     const uah = p.unrealizedPL * r;
     scored.push({ p, unrealizedUAH: uah });
   }
@@ -2549,7 +2617,86 @@ const opsView = {
 /* =========================
    Settings + localStorage
 ========================= */
-const LS_KEY = "ib_ua_tax_v4_settings";
+const LS_KEY = "ib_ua_tax_v5_settings";
+const defaultLevy = year => year === 2024 ? 0.015 : 0.05;
+function ratesForYear(year, settings) {
+  if (year === settings.taxYear || (year > 2026 && settings.taxYear === 2026)) return settings;
+  return { ...settings, milInvestRate: defaultLevy(year), milDivRate: defaultLevy(year) };
+}
+// IBKR Activity Statement. Use signed Proceeds exactly once, never add Basis/Realized P&L.
+function verifyOptions(st,year){
+  const trades=st.trades.filter(t=>t.tradeDate<=year+"-12-31").sort((a,b)=>a.dateTime.localeCompare(b.dateTime));
+  const notes=[],errors=[],balances=new Map(),deliveries=new Map(),stocks=new Map();
+  const add=(m,k,q)=>m.set(k,(m.get(k)||0)+q);
+  const through=[st.meta.periodEnd||trades[trades.length-1]?.tradeDate,year+"-12-31"].filter(Boolean).sort()[0];
+  for(const t of trades){
+    const {assetKey:k,kind,currency,instrument:i,symbolRaw:s}=t.asset;
+    const q=t.quantity,e=t.event,desc=t.tradeDate+" "+s+" "+(e||"");
+    const isOpt=kind==="OPTION";
+    const prior=balances.get(k)||0;
+    if((isOpt && (e||t.closing)) || (!isOpt&&t.closing&&e)){
+      if(prior*q>=0||Math.abs(prior)<Math.abs(q))errors.push(desc+" — немає повного лота відкриття. Додайте попередні угоди.");
+    }
+    if(!isOpt && e && q<0 && prior < -q && !t.opening && !t.closing)
+      errors.push(desc+" — бракує акцій. Додайте історію купівлі або код O для відкриття короткої позиції.");
+    add(balances,k,q);
+    if(!e)continue;
+    if(!isOpt){
+      if(e==="Ep")errors.push(desc+" — перевірте символ опціону.");
+      else{
+        const price=Math.abs(t.proceeds/q);
+        if(!q||!price||t.proceeds*q>=0)errors.push(desc+" — перевірте суму поставки.");
+        add(stocks,[t.tradeDate,currency,s,e,round2(price),Math.sign(q)].join("|"),q);
+      }
+      continue;
+    }
+    if(!q||t.tradeDate>i.expiry||(e==="Ex"&&q>0)||(e==="A"&&q<0))errors.push(desc+" — некоректна дата або напрямок закриття.");
+    if(e==="Ep" && t.proceeds!==0)errors.push(desc+" — ненульова виплата при Ep. Перевірте тип розрахунку.");
+    let label="завершення без виплати";
+    if(e!=="Ep"){
+      if(t.proceeds!==0){
+        if(q*t.proceeds>=0) errors.push(desc+" — перевірте знак виплати.");
+        label="грошовий розрахунок за Proceeds: "+t.proceeds+" "+currency;
+      }else{
+        const shares=(i.right==="C"?-q:q)*i.multiplier;
+        const key=[t.tradeDate,currency,i.underlying,e,round2(i.strike),Math.sign(shares)].join("|");
+        add(deliveries,key,shares);
+        label=(e==="Ex"?"виконання":"призначення")+" · "+(shares>0?"купівля ":"продаж ")+Math.abs(shares)+" акцій × "+i.strike;
+      }
+    }
+    if(t.tradeDate.startsWith(year+"-"))notes.push(desc+" — "+label);
+  }
+  for(const k of new Set([...stocks.keys(),...deliveries.keys()])){
+    const a=deliveries.get(k)||0,b=stocks.get(k)||0;
+    if(Math.abs(a-b)>1e-6)errors.push(k.split("|").slice(0,5).join(" ")+" — поставка: очікується "+a+", у Trades "+b+". Перевірте кількість, страйк, множник та коди Ex/A.");
+  }
+  for(const [k,q] of balances)if(k.startsWith("OPT|")&&q&&k.split("|")[3]<=through)
+    errors.push(k+" — строк минув, залишок "+q+". Потрібна операція закриття, Ep, Ex або A.");
+  return {notes,errors:[...new Set(errors)]};
+}
+
+function refreshYearNotice() {
+  const y = Number($("#taxYear").value);
+  $("#fxYear").value = String(y);
+  const st = state.statement;
+  const notes = [];
+  if (st) {
+    const {periodStart, periodEnd} = st.meta;
+    if (!periodStart || !periodEnd || periodStart > y+"-01-01" || periodEnd < y+"-12-31")
+      notes.push("Попередній розрахунок за " + y + ". Перевірте повноту звіту та історію придбання відкритих лотів.");
+    if (st.cashIncomes.some(c => c.date.startsWith(y+"-") && c.kind !== "DIVIDEND"))
+      notes.push("Перевірте інші виплати та Payment in Lieu окремо. Класифікація залежить від виду доходу.");
+    if (st.trades.some(t => t.asset.kind === "OPTION"))
+      notes.push("Модель для біржових опціонів: премія і комісія за курсом дати угоди, результат у році закриття. Поставка — окремий лот акцій за страйком. Перевірте документи та рік визнання премії. Стандартна поставка — 100 акцій на контракт. Потрібен повний Trades з Code.");
+    const audit=verifyOptions(st,y);
+    const panel=$("#optionAudit");
+    panel.classList.toggle("hidden",!audit.errors.length&&!audit.notes.length);
+    setStatus(panel, [...audit.errors,...audit.notes].join("\n"),audit.errors.length?"bad":"good");
+  }
+  const el = $("#yearNotice");
+  el.textContent = notes.join("\n");
+  el.style.display = notes.length ? "block" : "none";
+}
 
 function readSettings() {
   return {
@@ -2565,14 +2712,30 @@ function readSettings() {
   };
 }
 function saveSettings() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(readSettings())); } catch {}
+  try { const s = readSettings();
+    localStorage.setItem(LS_KEY + "_" + s.taxYear, JSON.stringify(s));
+    localStorage.setItem(LS_KEY, String(s.taxYear)); } catch {}
 }
-function loadSettings() {
+function loadSettings(year) {
+  if (!year) {
+    try { year = Number(localStorage.getItem(LS_KEY)); } catch {}
+  }
+  if (![2024, 2025, 2026].includes(year)) year = 2026;
+  $("#taxYear").value = String(year);
+  $("#pitInvestRate").value = 0.18;
+  $("#pitDivRate").value = 0.09;
+  $("#milInvestRate").value = $("#milDivRate").value = defaultLevy(year);
+  $("#carryLossUAH").value = 0;
+  $("#useForeignTaxCredit").checked = false;
+  $("#treatPILasDividend").checked = true;
+  $("#f1AssetTypeMode").value = "ALL_4";
+  $("#f1ManualMap").value = $("#f1ManualMap").defaultValue;
+  $("#manualMapWrap").style.display = "none";
   try {
-    const raw = localStorage.getItem(LS_KEY);
+    const raw = localStorage.getItem(LS_KEY + "_" + year);
     if (!raw) return;
     const s = JSON.parse(raw);
-    if (s.taxYear) $("#taxYear").value = String(s.taxYear);
+    if (s.taxYear !== year) return;
     if (Number.isFinite(s.pitInvestRate)) $("#pitInvestRate").value = s.pitInvestRate;
     if (Number.isFinite(s.milInvestRate)) $("#milInvestRate").value = s.milInvestRate;
     if (Number.isFinite(s.pitDivRate)) $("#pitDivRate").value = s.pitDivRate;
@@ -2657,7 +2820,7 @@ function updateNav(){
   if (wizard.step === 1) {
     msg = isStep1Done() ? "✅ Звіт розпізнано. Натисніть «Далі», щоб завантажити курси НБУ." : "Завантажте CSV та натисніть «Розпізнати звіт».";
   } else if (wizard.step === 2) {
-    msg = isStep2Done() ? "✅ Курси готові. Натисніть «Далі», щоб перейти до розрахунку." : "Додайте курси НБУ (онлайн або через JSON), щоб продовжити.";
+    msg = isStep2Done() ? "✅ Курси готові. Натисніть «Далі», щоб перейти до розрахунку." : "Додайте курси НБУ онлайн, з таблиці, вручну або з JSON.";
   } else if (wizard.step === 3) {
     msg = isStep3Done() ? "✅ Розрахунок готовий. Натисніть «Далі», щоб подивитися збиткові позиції." : "Натисніть «Розрахувати податки» після перевірки налаштувань.";
   } else {
@@ -2705,6 +2868,7 @@ function setupDropZone(zoneEl, onFiles) {
 setupDropZone($("#dropCsv"), (files) => {
   const f = files.find(x => (x.name||"").toLowerCase().endsWith(".csv")) || files[0];
   if (!f) return;
+  if(state.statement){ markResultsStale();state.statement=null;state.assetIndex=null;state.fxNeeds=null;_simAutoPrefillDone=false;resetSimForm(); }
   state.pendingCsvFile = f;
   $("#fileCsv").value = "";
   $("#csvPill").textContent = `CSV: ${f.name}`;
@@ -2722,7 +2886,7 @@ setupDropZone($("#dropFx"), (files) => {
   $("#fxFiles").value = "";
   $("#fxFilesPill").textContent = `JSON: ${state.pendingFxFiles.length} файл(и)`;
   $("#fxFilesPill").className = "pill good";
-  setStatus($("#fxStatus"), `Обрано ${state.pendingFxFiles.length} JSON‑файл(и). Натисніть «Підвантаж JSON‑файли».`, "warn");
+  $("#fxFiles").value=""; $("#btnLoadFxFiles").click();
 });
 
 /* =========================
@@ -2732,6 +2896,7 @@ $("#btnPickCsv").addEventListener("click", () => $("#fileCsv").click());
 $("#fileCsv").addEventListener("change", () => {
   const f = $("#fileCsv").files?.[0];
   if (!f) return;
+  if(state.statement){ markResultsStale();state.statement=null;state.assetIndex=null;state.fxNeeds=null;_simAutoPrefillDone=false;resetSimForm(); }
   state.pendingCsvFile = f;
   $("#csvPill").textContent = `CSV: ${f.name}`;
   $("#csvPill").className = "pill good";
@@ -2801,6 +2966,9 @@ function renderPreview(st) {
 function resetAll() {
   state.pendingCsvFile = null;
   state.pendingFxFiles = [];
+  $("#fxPaste").value="";$("#fxFeedback").classList.add("hidden");$("#fxGaps").innerHTML="";
+  $("#fxSave").disabled=true;
+  resetSimForm();clearScenarioResults();_simAutoPrefillDone=false;
   state.statement = null;
   state.assetIndex = null;
   state.fifo = null;
@@ -2892,7 +3060,10 @@ $("#btnParse").addEventListener("click", async () => {
 
     setStatus($("#statusUpload"), "Розпізнаю секції…");
     const st = parseFlexReport(rows, f.name);
+    if (!st.trades.length && !st.cashIncomes.length && !st.withholdings.length && !st.positions.length)
+      throw new Error("Немає розпізнаних операцій. Потрібен англомовний IBKR Activity Statement CSV з рядками Header/Data.");
 
+    markResultsStale();
     state.statement = st;
     state.assetIndex = buildAssetIndex(st);
 
@@ -2914,7 +3085,7 @@ $("#btnParse").addEventListener("click", async () => {
 
     // prefill asOfDate
     const asOf = st.meta.asOfDate || st.meta.periodEnd;
-    if (asOf) $("#asOfDate").value = asOf;
+    $("#asOfDate").value = asOf||"";
 
     updateStep2FxUi();
     updateCalcReadiness();
@@ -2938,29 +3109,9 @@ $("#btnDownloadParsed").addEventListener("click", () => {
 /* =========================
    Step 2: FX UI + actions
 ========================= */
-function updateFileSchemeBanner() {
-  try {
-    const isFile = (location.protocol === "file:");
-    if (isFile) {
-      $("#fileSchemeBanner").classList.remove("hidden");
-      setStatus($("#fileSchemeBanner"),
-        "⚠️ Ви відкрили сторінку як file:// (локально).\n" +
-        "Автозавантаження курсів НБУ може бути заблоковано браузером.\n\n" +
-        "Рішення:\n" +
-        "1) Натисніть «Показати посилання (fallback)» → збережіть JSON → «Підвантаж JSON‑файли»\n" +
-        "або\n" +
-        "2) Відкрийте через локальний сервер:\n" +
-        "   python -m http.server 8000\n" +
-        "   http://localhost:8000/ib_ua_tax_v4.html",
-        "warn"
-      );
-    } else {
-      $("#fileSchemeBanner").classList.add("hidden");
-    }
-  } catch {}
-}
 
 function updateStep2FxUi() {
+  refreshYearNotice();
   if (!state.statement) {
     setStatus($("#fxNeedSummary"), "Спочатку розпізнайте CSV (крок 1).", "warn");
     $("#btnDownloadFx").disabled = true;
@@ -2971,6 +3122,7 @@ function updateStep2FxUi() {
   }
 
   const settings = readSettings();
+  $("#fxLinksBox").classList.add("hidden");
   const rep = getFxCoverageReport(state.statement, settings.taxYear);
   state.fxNeeds = rep.needs;
 
@@ -2987,9 +3139,19 @@ function updateStep2FxUi() {
   // progress
   $("#fxProgress").style.width = `${Math.max(0, Math.min(100, rep.pct))}%`;
   $("#fxCoverageText").textContent = needs.currencies.length
-    ? `Покриття валют: ${rep.pct}% (це індикатор; повнота перевіряється по датах)`
+    ? "Курси за датами: "+(rep.required-rep.missing.length)+" із "+rep.required+" ("+rep.pct+"%)"
     : "Покриття: 100%";
 
+  $("#fxSave").disabled = !fxStore.maps.size;
+  $("#fxManual").hidden = rep.ready;
+  $("#fxApply").disabled=rep.ready;
+  $("#fxGaps").innerHTML="";
+  rep.missing.slice(0,30).forEach(key=>{
+    const label=document.createElement('label'),input=document.createElement('input');
+    label.textContent=key.replace(" @ "," · ");
+    input.type="text";input.inputMode="decimal";input.placeholder="0,0000";input.dataset.key=key;
+    label.append(input);$("#fxGaps").append(label);
+  });
   // missing examples
   if (!rep.ready) {
     $("#fxMissingBox").classList.remove("hidden");
@@ -3013,6 +3175,50 @@ function updateStep2FxUi() {
   updateNav();
 }
 
+function fxMessage(msg,error=false){
+  const el=$("#fxFeedback");el.classList.remove("hidden");setStatus(el,msg,error?"bad":"good");
+}
+async function atomicFx(fn){
+  const maps=new Map([...fxStore.maps].map(([k,v])=>[k,new Map(v)])), meta={...fxStore.meta};
+  try { await fn(); }
+  catch(e){fxStore.maps=maps;fxStore.meta=meta;throw e}
+  markResultsStale();updateStep2FxUi();
+  fxMessage("Зміни застосовано. "+$("#fxCoverageText").textContent);
+}
+async function importRates(manual){
+  try{
+    await atomicFx(async()=>{
+      const src=manual ? [...document.querySelectorAll("#fxGaps input")].filter(i=>i.value.trim()).map(i=>{
+        const [c,d]=i.dataset.key.split(" @ ");return d+" "+c+" "+i.value.trim()
+      }).join("\n") : $("#fxPaste").value.trim();
+      if(!src)throw Error("Введіть принаймні один курс.");
+      if(/^[\[{]/.test(src)){
+        const data=JSON.parse(src);
+        if(Array.isArray(data))loadFxFromNbuArray(data);
+        else loadFxFromBundle(data);
+      }else{
+        const seen=new Map();
+        for(const [i,line] of src.split(/\r?\n/).entries()){
+          if(!line.trim())continue;
+          const fields=line.trim().split(/[;\s]+/),[raw,c,r]=fields,d=ddmmyyyy_to_iso(raw)||raw;
+          const code=(c||"").toUpperCase(),rate=Number((r||"").replace(",","."));
+          if(fields.length!==3||!isIsoDate(d)||!/^[A-Z]{3}$/.test(code)||code==="UAH"||!(/^\d+([.,]\d+)?$/.test(r))||!(rate>0&&Number.isFinite(rate)))
+            throw Error("Перевірте рядок "+(i+1)+". Приклад: 15.01.2026 USD 42,1234");
+          if(seen.has(d+code)&&seen.get(d+code)!==rate) throw Error("Два різні курси для "+code+" "+d);
+          seen.set(d+code,rate);
+          if(!fxStore.maps.has(code))fxStore.maps.set(code,new Map());
+          fxStore.maps.get(code).set(d,rate);
+        }
+        fxStore.meta.provider="Ручне введення / таблиця";
+      }
+    });
+    if(!manual)$("#fxPaste").value="";
+  }catch(e){fxMessage(e.message,true)}
+}
+$("#fxApply").onclick=()=>importRates(true);
+$("#fxImport").onclick=()=>importRates(false);
+$("#fxSave").onclick=()=>downloadBlob("IB_FX.json","application/json",JSON.stringify({format:"fx_bundle_v1",currencies:Object.fromEntries([...fxStore.maps].map(([k,v])=>[k,Object.fromEntries(v)]))}));
+
 $("#btnPickFx").addEventListener("click", () => $("#fxFiles").click());
 $("#fxFiles").addEventListener("change", () => {
   const files = Array.from($("#fxFiles").files || []);
@@ -3020,7 +3226,7 @@ $("#fxFiles").addEventListener("change", () => {
   if (!files.length) return;
   $("#fxFilesPill").textContent = `JSON: ${files.length} файл(и)`;
   $("#fxFilesPill").className = "pill good";
-  setStatus($("#fxStatus"), `Обрано ${files.length} JSON‑файл(и). Натисніть «Підвантаж JSON‑файли».`, "warn");
+  $("#fxFiles").value=""; $("#btnLoadFxFiles").click();
 });
 
 $("#btnLoadFxFiles").addEventListener("click", async () => {
@@ -3031,7 +3237,7 @@ $("#btnLoadFxFiles").addEventListener("click", async () => {
       return;
     }
     setStatus($("#fxStatus"), "Завантажую JSON‑файли курсів…");
-    await loadFxFromFiles(files, (msg)=>setStatus($("#fxStatus"), msg));
+    await atomicFx(()=>loadFxFromFiles(files, (msg)=>setStatus($("#fxStatus"), msg)));
     fxStore.meta.provider = fxStore.meta.provider || "NBU_FILES";
     fxStore.meta.currencies = fxCurrenciesLoaded();
 
@@ -3049,6 +3255,7 @@ $("#btnDownloadFx").addEventListener("click", async () => {
 
   try {
     setStatus($("#fxStatus"), "Готую завантаження…");
+    $("#btnDownloadFx").disabled=true;
     const bundle = await downloadNbuFxBundleOnline(needs, (msg)=>setStatus($("#fxStatus"), msg));
     loadFxFromBundle(bundle);
     fxStore.meta.provider = "NBU_ONLINE";
@@ -3056,14 +3263,13 @@ $("#btnDownloadFx").addEventListener("click", async () => {
     fxStore.meta.currencies = fxCurrenciesLoaded();
     fxStore.meta.loadedAt = new Date().toISOString();
 
-    const fileName = `nbu_fx_${needs.startIso}_${needs.endIso}.json`;
-    downloadBlob(fileName, "application/json;charset=utf-8", JSON.stringify(bundle, null, 2));
-
-    setStatus($("#fxStatus"), `✅ Курси застосовано. Файл збережено: ${fileName}`, "good");
+    markResultsStale();
+    fxMessage("Курси НБУ застосовано.");
     updateStep2FxUi();
   } catch (e) {
     console.error(e);
-    setStatus($("#fxStatus"), (e?.message || String(e)), "bad");
+    fxMessage(e?.message || String(e),true);
+    $("#btnDownloadFx").disabled=false;
     // show fallback links
     $("#fxLinksBox").classList.remove("hidden");
     $("#fxLinksBox").innerHTML = buildFxLinksHtml(needs);
@@ -3084,7 +3290,7 @@ $("#btnDownloadFxLinksFile").addEventListener("click", () => {
 });
 
 $("#btnClearFx").addEventListener("click", () => {
-  fxClear();
+  fxClear(); markResultsStale(); $("#fxFeedback").classList.add("hidden");
   updateStep2FxUi();
   setStatus($("#fxStatus"), "Курси очищено.", "warn");
 });
@@ -3114,7 +3320,12 @@ function updateCalcReadiness() {
   }
 }
 
+function clearScenarioResults(){
+  $("#tblSimYears").innerHTML="";$("#tblSimEvents").innerHTML="";
+  renderSimCashflowBreakdown(null);
+}
 function markResultsStale() {
+  clearScenarioResults();
   if (!state.taxSummary && !state.f1) return;
   state.fifo = null;
   state.f1 = null;
@@ -3279,6 +3490,7 @@ $("#f1AssetTypeMode").addEventListener("change", () => {
   const el = $(sel);
   if (!el) return;
   el.addEventListener("change", () => {
+    if (sel === "#taxYear"){ loadSettings(Number(el.value));$("#fxFeedback").classList.add("hidden");resetSimForm();_simAutoPrefillDone=false; }
     saveSettings();
     updateStep2FxUi();
     updateCalcReadiness();
@@ -3300,10 +3512,19 @@ $("#btnCalc").addEventListener("click", async () => {
 
     setStatus($("#statusCalc"), "Перевіряю курси…");
     const rep = getFxCoverageReport(state.statement, settings.taxYear);
+    const {periodStart, periodEnd} = state.statement.meta;
+    if ((periodStart && periodStart > settings.taxYear+"-12-31") || (periodEnd && periodEnd < settings.taxYear+"-01-01"))
+      throw new Error("Період звіту не перетинається з обраним роком. Перевірте CSV та рік.");
     if (!rep.ready) throw new Error("Курси НБУ завантажені не повністю. Поверніться у крок 2.");
 
     setStatus($("#statusCalc"), "Розраховую FIFO (інвест‑результат)…");
-    const fifo = await fifoInUAH(state.statement.trades);
+    for(const key of ["pitInvestRate","milInvestRate","pitDivRate","milDivRate"]){
+      if(!$("#"+key).value||!Number.isFinite(settings[key])||settings[key]<0||settings[key]>1) throw Error("Введіть ставку від 0 до 1, наприклад 0.18.");
+    }
+    if(settings.carryLossUAH<0)throw Error("Введіть суму перенесеного збитку додатним числом.");
+    const audit=verifyOptions(state.statement,settings.taxYear);
+    if(audit.errors.length)throw Error(audit.errors.join("\n"));
+    const fifo = await fifoInUAH(state.statement.trades.filter(t=>t.tradeDate<=settings.taxYear+"-12-31"));
     state.fifo = fifo;
 
     setStatus($("#statusCalc"), "Розраховую дивіденди та утриманий податок…");
@@ -3432,6 +3653,11 @@ function assetKeyToUnderlyingSymbol(assetKey){
 
 function openSimFromPosition(pos, opts = {}){
   const autoRun = (opts.autoRun !== false);
+  if(pos?.asset?.kind!=="STOCK"||pos.quantity<=0){
+    showToast("Для автозаповнення потрібна довга позиція в акціях.","warn");return;
+  }
+  $("#onlyOpt").checked=false;$("#simOptRight").value="C";
+  $("#simOptExpiryFx").value="";
   const silent  = !!opts.silent;
 
   const key = pos?.asset?.assetKey || pos?.asset?.symbolRaw || "";
@@ -3453,15 +3679,13 @@ function openSimFromPosition(pos, opts = {}){
   if (pos?.asset?.currency && $("#simSellCcy")) $("#simSellCcy").value = pos.asset.currency;
 
   if ($("#simSellPlHint")) {
-    $("#simSellPlHint").textContent = Number.isFinite(pos?.unrealizedPL) ? fmtMoney(pos.unrealizedPL) : "—";
+    $("#simSellPlHint").textContent = Number.isFinite(pos?.unrealizedPL) ? fmt2(pos.unrealizedPL) : "—";
   }
 
   // 2) Податкові роки: за замовчуванням B = A + 1
-  updateSimYearsOptions();
   const yearA = Number($("#taxYear")?.value) || Number((asOf || "").slice(0,4)) || state.taxYear || new Date().getFullYear();
   if ($("#simYearA")) $("#simYearA").value = String(yearA);
   if ($("#simYearB")) $("#simYearB").value = String(yearA + 1);
-  updateSimYearsOptions(); // щоб значення точно лишились після перебудови options
 
   const yearB = Number($("#simYearB")?.value) || (yearA + 1);
 
@@ -3495,7 +3719,7 @@ function openSimFromPosition(pos, opts = {}){
 
     // Підказка: показати, з чого пораховані дефолти
     if ($("#simOptAutoHint")) {
-      $("#simOptAutoHint").textContent = `Автозаповнення: Last≈${fmtMoney(lastPrice)} → Strike≈${strike} (−20%), Контрактів≈${contracts}, Премія≈${fmtMoney(premPerShare)}.`;
+      $("#simOptAutoHint").textContent = `Автозаповнення: Last≈${fmt2(lastPrice)} → Strike≈${strike} (−20%), Контрактів≈${contracts}, Премія≈${fmt2(premPerShare)}.`;
     }
   } else {
     if ($("#simOptAutoHint")) $("#simOptAutoHint").textContent = "Автозаповнення: не вдалося оцінити Last (перевірте Qty/Value у позиції).";
@@ -3505,14 +3729,16 @@ function openSimFromPosition(pos, opts = {}){
   const pick = $("#simPickPosition");
   if (pick && [...pick.options].some(o => o.value === key)) pick.value = key;
 
-  simUpdateButtons();
+  $("#simSellCalcMode").value="MANUAL";
+  $("#simOptCcy").value=pos.asset.currency;
+  $("#simOutcome").value="EXERCISE";
   updateSimRunEnabled();
 
   if (!silent) showToast(`Заповнено сценарій з позиції: ${sym}`, "success", 2600);
 
   if (autoRun) {
     // Розрахунок може бути недоступний до кроку 3 — функція сама покаже причину.
-    Promise.resolve().then(() => runSimulationScenario()).catch(() => {});
+    Promise.resolve().then(() => runSimulationScenario()).catch(e=>setStatus($("#simStatus"),e.message,"bad"));
   }
 }
 
@@ -3531,9 +3757,12 @@ function resetSimForm(){
     if ($("#simOptCcy")) $("#simOptCcy").value = "USD";
     if ($("#simPickPosition")) $("#simPickPosition").value = "";
     if ($("#simStatus")) setStatus($("#simStatus"), "Очікую дані сценарію…", "");
-    if ($("#simBaseCards")) $("#simBaseCards").style.display = "none";
+    if ($("#simBaseCards")) $("#simBaseCards").style.display = "";
     if ($("#simScenarioCards")) $("#simScenarioCards").style.display = "none";
     if ($("#simDeltaCards")) $("#simDeltaCards").style.display = "none";
+    $("#onlyOpt").checked=false; $("#simOutcome").value="EXPIRE";
+    $("#simOptRight").value="C";$("#simOptMultiplier").value=100;
+    clearScenarioResults();updateSimRunEnabled();updateSimBaseCards();
     showToast("Сценарій очищено", "info", 2000);
   }catch(e){ console.error(e); }
 }
@@ -3808,12 +4037,12 @@ $("#btnCopyLosers").addEventListener("click", async () => {
    (overlay; does not mutate FIFO engine state)
 ========================= */
 
-function isIsoDate(s){ return /^\d{4}-\d{2}-\d{2}$/.test(String(s||"").trim()); }
+function isIsoDate(s){ return /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s; }
 function isoYearStr(iso){ return String(iso||"").slice(0,4); }
 function valStr(sel){ const el = $(sel); return String(el ? el.value : "").trim(); }
 function valNum(sel, def=0){
-  const el = $(sel);
-  const v = el ? Number(el.value) : NaN;
+  const el = typeof sel==="string"?$(sel):sel;
+  const v = el && el.value.trim() ? Number(el.value) : NaN;
   return Number.isFinite(v) ? v : def;
 }
 function normalizeAssetKey(inp, ccy){
@@ -3843,6 +4072,8 @@ function updateSimOutcomeUi(){
 
   const wrap = $("#simExpiryWrap");
   if (wrap) wrap.style.display = optOn ? "" : "none";
+  $("#simExerciseStockPrice").parentNode.hidden=!valStr("#simOutcome").includes("CASH");
+  $("#simOptExpiryFx").parentNode.hidden=valStr("#simOutcome").includes("EXPIRE");
 
   // Дефолт експірації: +1 рік від дати купівлі (якщо поле порожнє)
   const buy = valStr("#simOptBuyDate");
@@ -3855,7 +4086,7 @@ function updateSimOutcomeUi(){
   }
 
   // Синхронізуємо роки з дат (щоб “по роках” було інтуїтивно)
-  const sellDate = valStr("#simSellDate");
+  const sellDate = valStr($("#onlyOpt").checked?"#simOptBuyDate":"#simSellDate");
   if (isIsoDate(sellDate)) {
     const y = sellDate.slice(0,4);
     const yEl = $("#simYearA");
@@ -3883,20 +4114,11 @@ function simHasRequiredInputs(){
   const sellNetCash = valNum("#simSellNetCash", NaN);
   const sellPrice = valNum("#simSellPrice", NaN);
 
-  if (!assetKey) return false;
-  if (!isIsoDate(sellDate)) return false;
-  if (!(Number.isFinite(qty) && qty > 0)) return false;
-
-  if (sellMode === "MANUAL") {
-    if (!Number.isFinite(sellNetCash)) return false;
-  } else {
-    if (!(Number.isFinite(sellPrice) && sellPrice > 0)) return false;
+  if(!$("#onlyOpt").checked){
+    if(!assetKey||!isIsoDate(sellDate)||!(qty>0))return false;
+    if(!(sellMode==="MANUAL"?sellNetCash>0:sellPrice>0))return false;
+    if(!valNum("#simOptPremium",0)&&!valNum("#simOptContracts",0))return true;
   }
-
-  // Опціональна частина (якщо контракти/премія = 0 — рахуємо тільки продаж)
-  const optOn = (valNum("#simOptContracts",0) > 0 && valNum("#simOptPremium",0) > 0);
-  if (!optOn) return true;
-
   const optBuy = valStr("#simOptBuyDate");
   const optExpiry = valStr("#simOptExpiry");
   const optRight = (valStr("#simOptRight") || "C").toUpperCase(); // C або P
@@ -3919,7 +4141,8 @@ function simHasRequiredInputs(){
   if (!Number.isFinite(premium)) return false;
   if (!optCcy) return false;
 
-  if (!(Number.isFinite(sExp) && sExp >= 0)) return false;
+  if (valStr("#simOutcome").includes("CASH") && !(Number.isFinite(sExp) && sExp >= 0)) return false;
+  if(!(premium>0&&strike>0&&Number.isInteger(contracts)))return false;
 
   return true;
 }
@@ -3932,7 +4155,8 @@ function updateSimRunEnabled(){
   if (!btn) return;
 
   const ok = simHasRequiredInputs();
-  btn.disabled = !ok;
+  btn.disabled = !ok || !state.taxSummary;
+  $("#btnSimReset").disabled=false;
 
   if (!state.taxSummary) {
     setStatus($("#simStatus"), "Спочатку зробіть «Розрахувати податки» (крок 3).", "warn");
@@ -3978,15 +4202,7 @@ function getAssetQueueForKey(assetKey, sellCcy, sellDate){
   const q0 = state.fifo?.books?.get ? state.fifo.books.get(assetKey) : null;
   if (q0 && q0.length) return q0;
 
-  // fallback: try Open Positions costBasis (approximation)
-  const pos = state.statement?.positions?.find(p => p.asset?.assetKey === assetKey)
-    || state.statement?.positions?.find(p => (p.asset?.symbolRaw||"").replace(/\s+/g,"").toUpperCase() === getSymbolFromAssetKey(assetKey).toUpperCase()
-      && String(p.asset?.currency||"").toUpperCase() === String(sellCcy||"").toUpperCase());
-  if (!pos) return [];
-  const r = fxRateSync(pos.asset.currency, sellDate);
-  if (!r) return [];
-  const cashUAH = - (pos.costBasis * r); // approximation (uses sell-date FX)
-  return [{ qtySigned: pos.quantity, cashUAH, openDate: state.statement?.meta?.periodStart || sellDate }];
+  return [];
 }
 
 function fifoMatchOne(assetQueue, qtySigned, cashUAH, closeDate){
@@ -4023,7 +4239,7 @@ function fifoMatchOne(assetQueue, qtySigned, cashUAH, closeDate){
 
     if (abs(lot.qtySigned) < 1e-12) queue.shift();
   }
-  return { matches, qtyRem, cashRemUAH };
+  return { matches, qtyRem, cashRemUAH, queue };
 }
 function sumMatches(matches){
   return {
@@ -4047,6 +4263,8 @@ function buildSimEvents(settings){
   const mode = valStr("#simSellCalcMode");
   const fee = valNum("#simSellFee", 0);
 
+  let remaining;
+  if(!$("#onlyOpt").checked){
   let sellNetCash = NaN;
   if (mode === "MANUAL") {
     sellNetCash = Number(valStr("#simSellNetCash"));
@@ -4056,6 +4274,7 @@ function buildSimEvents(settings){
   }
   if (!Number.isFinite(sellNetCash)) throw new Error("Некоректний netCash для продажу.");
   if (!isIsoDate(sellDate)) throw new Error("Некоректна дата продажу (YYYY-MM-DD).");
+  if(!underlyingKey.startsWith("STK|"+sellCcy+"|"))throw Error("Перевірте тикер акції та валюту.");
 
   const rateSell = fxRateSync(sellCcy, sellDate);
   if (!rateSell) throw new Error(`Немає курсу НБУ для ${sellCcy} на ${sellDate}. Додайте FX у кроці 2.`);
@@ -4077,134 +4296,50 @@ function buildSimEvents(settings){
     pnlUAH: agg.pnlUAH
   });
 
-  if (abs(match.qtyRem) >= 1e-12) {
-    events.push({
-      date: sellDate,
-      year: Number(isoYearStr(sellDate)),
-      title: "⚠️ Попередження",
-      details: "Продано більше, ніж доступно в FIFO-лотах (можливий шорт або не вистачає історії). Результат може бути некоректним.",
-      incomeUAH: 0, expenseUAH: 0, pnlUAH: 0
-    });
+  if(abs(match.qtyRem)>=1e-12)throw Error("Недостатньо лотів FIFO для продажу.");
+  if(+sellDate.slice(0,4)!==settings.taxYear||queue.some(l=>l.openDate>sellDate))throw Error("Перевірте дату продажу та рік бази.");
+  remaining=match.queue;
   }
-
-    // ---- Option leg (optional) ----
-  // Єдиний сценарій: тримаємо опціон до експірації і фіксуємо результат у році експірації.
-  const contracts = valNum("#simOptContracts",0);
-  const premium = valNum("#simOptPremium",0);
-  const mult = valNum("#simOptMultiplier",100);
-  const optCcy = valStr("#simOptCcy") || sellCcy;
-  const optBuyDate = valStr("#simOptBuyDate");
-  const strike = valNum("#simOptStrike", NaN);
-  const feeOpen = valNum("#simOptFee", 0); // комісія, зазвичай від'ємна
-  const optRight = (valStr("#simOptRight") || "C").toUpperCase(); // C або P
-
-  const expDate = valStr("#simOptExpiry");
-  const sExp = valNum("#simExerciseStockPrice", NaN);
-  const manualFxExp = valNum("#simOptExpiryFx", NaN);
-
-  const optEnabled = (contracts > 0 && premium > 0);
-
-  if (optEnabled){
-    if (!isIsoDate(optBuyDate)) throw new Error("Вкажіть дату купівлі опціону");
-    if (!isIsoDate(expDate)) throw new Error("Вкажіть дату експірації опціону");
-    if (!(optRight === "C" || optRight === "P")) throw new Error("Тип опціону має бути Call (C) або Put (P)");
-    if (!(Number.isFinite(strike) && strike >= 0)) throw new Error("Вкажіть strike опціону");
-    if (!(Number.isFinite(mult) && mult > 0)) throw new Error("Вкажіть мультиплікатор опціону");
-    if (!(Number.isFinite(sExp) && sExp >= 0)) throw new Error("Вкажіть ціну базового активу на дату експірації (S)");
-
-    // Премія сплачена в дату купівлі → конвертація за курсом НБУ на дату купівлі
-const rBuy = fxRateSync(optCcy, optBuyDate);
-const shares = contracts * mult;
-
-// Cashflow на дату купівлі:
-//   premium — ціна опціону за 1 акцію (як котирується в IB)
-//   BUY опціону = витрата премії: -premium×Q
-//   fee вводьте зі знаком "–" (як у виписці IB), тому в формулі він додається
-const premiumCcy = premium * shares;      // >0
-const feeBuyCcy = Number.isFinite(feeOpen) ? feeOpen : 0; // зазвичай <0
-const buyNetCcy = (-premiumCcy) + feeBuyCcy;
-const buyNetUAH = buyNetCcy * rBuy;
-
-// Для подій income/expense зручно мати "витрату" як додатне число:
-const premCostCCY = premiumCcy - feeBuyCcy; // fee negative => + до витрат
-const premCostUAH = premCostCCY * rBuy;
-
-// Курс на дату експірації.
-// Якщо дати в майбутньому і немає НБУ-курсу, можна задати FX вручну (або залишити 0 → буде NBU/пошук назад).
-const fxExp = fxRateForModel(optCcy, expDate, manualFxExp);
-
-// intrinsic/payoff at expiry (у валюті опціону)
-const intrinsicPerShare = (optRight === "P") ? Math.max(0, strike - sExp) : Math.max(0, sExp - strike);
-const payoffCCY = intrinsicPerShare * shares;
-const payoffUAH = payoffCCY * fxExp.rate;
-
-// P/L у грн (expiry-only): payoff (FX_exp) + cashflow_buy (FX_buy)
-const pnlUAH = payoffUAH + buyNetUAH;
-
-// breakdown for UI transparency
-state.simBreakdown = {
-  ccy: optCcy,
-  optionType: optRight,
-  buyDate: optBuyDate,
-  expDate: expDate,
-  mult: mult,
-  contracts: contracts,
-  qShares: shares,
-
-  premiumPerShare: premium,
-  feeCcy: feeBuyCcy,
-  fxBuy: rBuy,
-  buyUAH: buyNetUAH,
-
-  strike: strike,
-  sExp: sExp,
-  payoffPerShare: intrinsicPerShare,
-  payoffCcy: payoffCCY,
-  fxExp: fxExp.rate,
-  expUAH: payoffUAH,
-
-  plUAH: pnlUAH
-};
-    const optTypeTxt = (optRight === "P") ? "Put" : "Call";
-    const fxNote = (fxExp.source && fxExp.source !== "NBU") ? ` (${fxExp.source})` : "";
-
-    const undTxt = valStr("#simOptUnderlying") || getSymbolFromAssetKey(assetKey) || assetKey;
-
-    // Інформативно: “купівля” (0 ефекту в моделі), щоб не плутати дати
-    events.push({
-      id: "sim-opt-buy",
-      kind: "opt-buy",
-      assetKey: `OPT:${undTxt}`,
-      dateTime: optBuyDate + "T00:00:00",
-      date: optBuyDate,
-      year: Number(isoYearStr(optBuyDate)),
-      ccy: optCcy,
-      incomeUAH: 0, expenseUAH: 0, pnlUAH: 0,
-      details: `Купівля ${optTypeTxt} на ${undTxt}: премія ${fmt2(premium)} × M(${fmt2(mult)}) × N(${fmt2(contracts)}) = ${fmt2(premium*shares)} ${optCcy}; комісія ${fmt2(feeOpen)} ${optCcy}. У моделі результат враховується у році експірації.`
-    });
-
-    // Фіксуємо весь результат у році експірації (рік B)
-    events.push({
-      id: "sim-opt-expiry",
-      kind: "opt-expiry",
-      assetKey: `OPT:${undTxt}`,
-      dateTime: expDate + "T00:00:00",
-      date: expDate,
-      year: Number(isoYearStr(expDate)),
-      ccy: optCcy,
-      incomeUAH: payoffUAH,
-      expenseUAH: premCostUAH,
-      pnlUAH: pnlUAH,
-      details: `Експірація ${optTypeTxt} на ${undTxt}: S=${fmt2(sExp)} K=${fmt2(strike)} ⇒ intrinsic=${fmt2(intrinsicPerShare)}; payoff=${fmt2(payoffCCY)} ${optCcy}. Премія+комісія=${fmt2(premCostCCY)} ${optCcy} (курс купівлі ${rBuy.toFixed(4)}). Курс експірації ${fxExp.rate.toFixed(4)}${fxNote}. P/L=${fmt2(pnlUAH)} грн.`
-    });
-
-    if (fxExp.source && fxExp.source.startsWith("LATEST")){
-      showToast(`Для ${optCcy} на дату ${expDate} курс НБУ не знайдено — використано останній доступний (${fxExp.source}). Для точності введіть курс вручну.`, "warn", 6400);
-    }
+  const n=valNum("#simOptContracts"),p=valNum("#simOptPremium"),mult=valNum("#simOptMultiplier");
+  if(!n&&!p&&!$("#onlyOpt").checked)return events;
+  const k=valNum("#simOptStrike"),right=valStr("#simOptRight"),out=valStr("#simOutcome");
+  const start=valStr("#simOptBuyDate"),end=valStr("#simOptExpiry"),ccy=valStr("#simOptCcy");
+  const sym=(valStr("#simOptUnderlying")||getSymbolFromAssetKey(underlyingKey)).toUpperCase();
+  const key=normalizeAssetKey(sym,ccy),q=n*mult;
+  if(!isIsoDate(start)||!isIsoDate(end)||start>end||+start.slice(0,4)!==settings.taxYear||+end.slice(0,4)>2027||(!$("#onlyOpt").checked&&end<sellDate))
+    throw Error("Відкриття має бути у базовому році. Перевірте послідовність дат і дату завершення до кінця 2027 року.");
+  if(!Number.isInteger(n)||n<=0||!(p>0&&mult>0&&k>0))throw Error("Перевірте параметри опціону.");
+  const rate=fxRateSync(ccy,start);
+  if(!rate)throw Error("Додайте курс "+ccy+" за "+start+" на кроці 2 через вставку з таблиці.");
+  const short=out==="ASSIGN"||out.startsWith("SHORT_"),cash=out.includes("CASH"),physical=out==="EXERCISE"||out==="ASSIGN";
+  const feeOpt=valNum("#simOptFee"),net=(short?1:-1)*p*q+feeOpt;
+  const manual=valNum("#simOptExpiryFx",NaN);
+  if((physical||cash)&&Number.isFinite(manual)&&manual<=0)throw Error("Курс має бути додатним.");
+  const fx=physical||cash?fxRateForModel(ccy,end,manual):null;
+  if(fx&&!fx.rate)throw Error("Введіть курс на дату завершення.");
+  const fxNote=fx?" · "+fx.rate+" грн/"+ccy+" ("+fx.source+")":"";
+  const price=valNum("#simExerciseStockPrice",NaN);
+  if(cash&&!(price>=0))throw Error("Введіть ціну розрахунку.");
+  const payout=cash?(short?-1:1)*q*Math.max(0,right==="C"?price-k:k-price):0;
+  const a=net*rate,b=cash?payout*fx.rate:0;
+  const label=(short?"Проданий ":"Куплений ")+(right==="C"?"Call ":"Put ")+sym;
+  events.push({date:start,year:+start.slice(0,4),title:label,details:"Премія з комісією "+fmt2(net)+" "+ccy+" × "+rate+" = "+fmt2(a)+" грн. Визнання при закритті.",pnlUAH:0});
+  const event={date:end,year:+end.slice(0,4),title:$("#simOutcome").selectedOptions[0].textContent,details:label+" · виплата "+fmt2(payout)+" "+ccy+fxNote,incomeUAH:Math.max(0,a)+Math.max(0,b),expenseUAH:Math.max(0,-a)+Math.max(0,-b),pnlUAH:a+b};
+  events.push(event);
+  state.simBreakdown=label+" · "+start+" → "+end+"\n"+fmt2(net)+" × "+rate+" + "+fmt2(b)+" = "+fmt2(a+b)+" грн за опціоном.\n"+event.details;
+  if(physical){
+    if(!sym||!key.startsWith("STK|"))throw Error("Вкажіть тикер базових акцій.");
+    const shares=q*(right==="C"?1:-1)*(short?-1:1);
+    const book=key===underlyingKey&&remaining?remaining:(state.fifo.books.get(key)||[]);
+    if(book.some(l=>l.openDate>end))throw Error("Дата поставки раніше за відкриття лотів.");
+    const m=fifoMatchOne(book,shares,-shares*k*fx.rate,end),t=sumMatches(m.matches);
+    const desc=shares+" × "+k+" "+ccy+fxNote+" · нова позиція "+m.qtyRem+" шт. за "+fmt2(Math.abs(m.cashRemUAH))+" грн";
+    events.push({...t,date:end,year:event.year,title:"Поставка "+sym,details:desc});
+    state.simBreakdown+="\n"+desc+". Реалізовано за акціями: "+fmt2(t.pnlUAH)+" грн.";
   }
-
   return events;
 }
+
 
 function aggregateByYear(events){
   const mp = new Map();
@@ -4233,8 +4368,9 @@ async function computeBaseTaxesForYear(year, settings){
   // fifo matches
   if (!state.fifo) state.fifo = await fifoInUAH(state.statement.trades);
 
-  const sY = { ...settings, taxYear: y, carryLossUAH: (y === settings.taxYear ? settings.carryLossUAH : 0) };
-  const f1 = buildF1Model(state.statement, state.assetIndex, state.fifo.matches, sY);
+  const sY = { ...ratesForYear(y, settings), taxYear: y, carryLossUAH: (y === settings.taxYear ? settings.carryLossUAH : 0) };
+  const other=await fifoInUAH(state.statement.trades.filter(t=>t.tradeDate<=y+"-12-31"));
+  const f1 = buildF1Model(state.statement, state.assetIndex, other.matches, sY);
 
   // Dividends for that year (may be 0)
   const div = await computeDividendsUAH(state.statement, sY);
@@ -4317,62 +4453,8 @@ function renderSimCashflowBreakdown(bd){
 
   details.classList.remove("hidden");
 
-  const Q = Number(bd.qShares)||0;
-  const premOnlyCcy = -(Number(bd.premiumPerShare)||0) * Q;
-  const feeCcy = Number(bd.feeCcy)||0;
-  const buyNetCcy = premOnlyCcy + feeCcy;
-
-  const payoffFormula = (bd.optionType === "P") ? "max(0, K−S)" : "max(0, S−K)";
-  const payoffPer = Number(bd.payoffPerShare)||0;
-  const payoffCcy = Number(bd.payoffCcy)||0;
-
-  const buyCalcParts = [
-    `−P×Q = −${fmt2(bd.premiumPerShare)}×${fmt0(Q)} = ${fmt2(premOnlyCcy)} ${bd.ccy}`
-  ];
-  if (feeCcy) buyCalcParts.push(`fee = ${fmt2(feeCcy)} ${bd.ccy}`);
-  buyCalcParts.push(`разом = ${fmt2(buyNetCcy)} ${bd.ccy}`);
-
-  const expCalc =
-    payoffPer > 0
-      ? `${payoffFormula}×Q = ${fmt2(payoffPer)}×${fmt0(Q)} = ${fmt2(payoffCcy)} ${bd.ccy}`
-      : `${payoffFormula}×Q = 0`;
-
-  const rows = [
-    {
-      date: bd.buyDate,
-      event: "Дата купівлі опціону",
-      calc: buyCalcParts.join("; "),
-      fx: bd.fxBuy,
-      uah: bd.buyUAH
-    },
-    {
-      date: bd.expDate,
-      event: "Дата експірації",
-      calc: `${expCalc}; S=${fmt2(bd.sExp)}, K=${fmt2(bd.strike)}`,
-      fx: bd.fxExp,
-      uah: bd.expUAH
-    },
-  ];
-
-  renderTable(tbl, [
-    { label:"Дата", value:(r)=>r.date },
-    { label:"Подія", value:(r)=>r.event },
-    { label:"Розрахунок (валюта)", value:(r)=>r.calc },
-    { label:"FX", value:(r)=>r.fx, num:true },
-    { label:"Сума (грн)", value:(r)=>r.uah, num:true },
-  ], rows);
-
-  const sSign = (bd.optionType === "P") ? "K−S" : "S−K";
-
-  box.innerHTML =
-    `<div><b>Формула (грн):</b></div>` +
-    `<div class="mono">P/L = max(0, ${sSign}) × Q × FX<sub>exp</sub> − P × Q × FX<sub>buy</sub> + fee × FX<sub>buy</sub></div>` +
-    `<div style="margin-top:8px; line-height:1.5;">` +
-      `Q = Mult × N = <b>${fmt0(bd.mult)}</b> × <b>${fmt0(bd.contracts)}</b> = <b>${fmt0(Q)}</b> акцій<br>` +
-      `P (премія) = <b>${fmt2(bd.premiumPerShare)}</b> ${bd.ccy} за 1 акцію; fee = <b>${fmt2(bd.feeCcy)}</b> ${bd.ccy}<br>` +
-      `FX_buy = <b>${fmt4(bd.fxBuy)}</b>; FX_exp = <b>${fmt4(bd.fxExp)}</b><br>` +
-      `<b>P/L = ${fmt2(bd.plUAH)} грн</b>` +
-    `</div>`;
+  tbl.innerHTML="";
+  box.textContent=bd;
 }
 
 /* --- main run --- */
@@ -4383,16 +4465,14 @@ async function runSimulationScenario(){
   }
 
   const settings = readSettings();
-
+  clearScenarioResults();
   setStatus($("#simStatus"), "Розраховую сценарій…");
   const events = buildSimEvents(settings);
   const byYear = aggregateByYear(events);
 
-  const yA = Number(valStr("#simYearA"));
-  const yB = Number(valStr("#simYearB"));
-
-  const years = Array.from(new Set([ ...Array.from(byYear.keys()), yA, yB ])).filter(Number.isFinite).sort();
-
+  const yA = settings.taxYear;
+  const yB = Math.max(yA,...byYear.keys());
+  const years=Array.from({length:yB-yA+1},(_,i)=>yA+i);
   // baseline per year
   const baseMap = new Map();
   for (const y of years) {
@@ -4417,19 +4497,27 @@ async function runSimulationScenario(){
 
   // scenario per year
   const pitR = settings.pitInvestRate;
-  const milR = settings.milInvestRate;
+
 
   const rows = [];
+  let baseLoss=0, scenarioLoss=0;
   for (const y of years) {
     const base = baseMap.get(Number(y));
     const d = byYear.get(Number(y)) || { pnl:0 };
     const deltaPnl = round2(d.pnl || 0);
 
-    const scNetResult = round2((base.investNetResultUAH || 0) + deltaPnl);
+    const scNetResult = round2(base.investNetResultUAH + deltaPnl - scenarioLoss);
+    const net=round2(base.investNetResultUAH-baseLoss);
+    baseLoss=Math.max(0,-net);
+    scenarioLoss=Math.max(0,-scNetResult);
+    base.investNetProfitUAH=Math.max(0,net);
+    base.investPIT=round2(base.investNetProfitUAH*pitR);
+    base.investMIL=round2(base.investNetProfitUAH*ratesForYear(y, settings).milInvestRate);
+    base.total=round2(base.investPIT+base.investMIL+base.divPITdue+base.divMIL);
     const scProfit = scNetResult > 0 ? scNetResult : 0;
 
     const scInvestPIT = round2(scProfit * pitR);
-    const scInvestMIL = round2(scProfit * milR);
+    const scInvestMIL = round2(scProfit * ratesForYear(y, settings).milInvestRate);
 
     const baseInvestTax = round2((base.investPIT || 0) + (base.investMIL || 0));
     const scInvestTax = round2(scInvestPIT + scInvestMIL);
@@ -4465,7 +4553,7 @@ async function runSimulationScenario(){
   if (rowB && yB !== yA) msg += `\n${yB}: Δ податку = ${fmt2(rowB.deltaTotal)} грн`;
 
   setStatus($("#simStatus"), msg, "good");
-  showToast("Сценарій розраховано ✅", "success", 2600);
+
 }
 
 /* --- wire events --- */
@@ -4483,7 +4571,7 @@ if ($("#btnSimRun")) {
 
 // dynamic enablement (manual typing + selects)
 [
-  "#simUnderlyingKey","#simSellCcy","#simSellQty","#simSellDate","#simSellCalcMode","#simSellNetCash","#simSellPrice","#simSellFee",
+  "#simOutcome","#onlyOpt","#simOptUnderlying","#simUnderlyingKey","#simSellCcy","#simSellQty","#simSellDate","#simSellCalcMode","#simSellNetCash","#simSellPrice","#simSellFee",
   "#simOptBuyDate","#simOptCcy","#simOptContracts","#simOptPremium","#simOptMultiplier","#simOptStrike","#simPremiumRule",
   "#simOptOutcome","#simOptExpiry","#simOptFee","#simOptCloseDate","#simOptClosePremium","#simOptCloseFee",
   "#simExerciseDate","#simExerciseStockPrice","#simOptExpiryFx",
@@ -4491,6 +4579,8 @@ if ($("#btnSimRun")) {
 ].forEach(sel => {
   const el = $(sel);
   if (!el) return;
+  el.addEventListener("input", clearScenarioResults);
+  el.addEventListener("change", clearScenarioResults);
   el.addEventListener("input", updateSimRunEnabled);
   el.addEventListener("change", updateSimRunEnabled);
 });
@@ -4507,11 +4597,16 @@ updateSimRunEnabled();
 (function init(){
   // mode badge
   if (location.protocol === "file:") {
-    $("#badgeMode").textContent = "⚠️ file:// режим (NBU fetch може бути заблоковано)";
+    $("#badgeMode").textContent = "Курси НБУ онлайн або вручну";
     $("#badgeMode").classList.add("warn");
   }
-  updateFileSchemeBanner();
 
+
+  $("#fxYear").innerHTML = $("#taxYear").innerHTML;
+  $("#fxYear").addEventListener("change", () => {
+    $("#taxYear").value = $("#fxYear").value;
+    $("#taxYear").dispatchEvent(new Event("change"));
+  });
   loadSettings();
   updateStep2FxUi();
   updateCalcReadiness();
@@ -4521,7 +4616,7 @@ updateSimRunEnabled();
   makeClickableDrop("#dropFx", "#fxFiles");
 
   $("#btnPickCsv").addEventListener("click", () => {});
-  $("#btnPickFx").addEventListener("click", () => {});
+
 
   // manual map visibility
   $("#manualMapWrap").style.display = ($("#f1AssetTypeMode").value === "MANUAL") ? "block" : "none";
