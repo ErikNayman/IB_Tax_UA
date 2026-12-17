@@ -741,7 +741,7 @@ function computeFxNeeds(statement, taxYear) {
   return { currencies: [...cur].sort(), startIso, endIso: maxDate, bufferDays: BUFFER_DAYS };
 }
 
-function getFxCoverageReport(statement, taxYear) {
+function getFxCoverageReport(statement, taxYear, all=false) {
   if (!statement) return { ready:false, pct:0, needs:null, missing:[], missingText:"" };
   const needs = computeFxNeeds(statement, taxYear);
   if (!needs.currencies.length) {
@@ -769,7 +769,7 @@ function getFxCoverageReport(statement, taxYear) {
   let required = 0;
   for (const [ccy, set] of needDates) for (const d of [...set].sort()) {
     required++;
-    if (!fxRateSync(ccy,d)) missing.push(ccy+" @ "+d);
+    if (all||!fxRateSync(ccy,d)) missing.push(ccy+" @ "+d);
   }
   const pct = missing.length ? Math.floor(100*(required-missing.length)/required) : 100;
   return {
@@ -1761,7 +1761,7 @@ function sample(){
 
 const coverage=()=>getFxCoverageReport(st,Y),inYear=x=>x.date.startsWith(Y+'-'),inPeriod=t=>t.tradeDate<=Y+'-12-31'
 let nbuJob
-async function getOfficial(rep){
+async function getOfficial(rep,refresh=false){
  const job=nbuJob={stop:false},deadline=Date.now()+35000
  const status=$('#status')
  status.innerHTML='<span id="fxstep"></span><br>'+btn('Ввести курси самостійно','nbuJob.stop=true;nbuJob.ctrl?.abort()','link')
@@ -1776,16 +1776,16 @@ async function getOfficial(rep){
       const d=ddmmyyyy_to_iso(it?.exchangedate)
       if(!isIsoDate(d)||d<lo||d>hi||String(it.cc).toUpperCase()!==c)continue
       const v=Number(it.rate_per_unit??(Number(it.rate)/Number(it.units??1)))
-      if(Number.isFinite(v)&&v>0&&!fxRateSync(c,d))map[d]=v
+      if(Number.isFinite(v)&&v>0&&(refresh||!fxRateSync(c,d)))map[d]=v
     }
     if(!job.stop&&Object.keys(map).length){
-      loadFxFromBundle({currencies:{[c]:map}})
+      loadFxFromBundle({currencies:{[c]:map}});for(const d in map)received.add(c+" @ "+d)
       ratesOrigin=[...new Set([ratesOrigin,'НБУ'].filter(Boolean))].join(' + ')
     }
    }catch(err){if(!job.stop)job.error=err.name==='AbortError'?'Вичерпано час очікування':err.message?.startsWith('HTTP')?err.message:'Немає відповіді НБУ'}
    finally{clearTimeout(timer)}
  }
- const chunks=new Map()
+ const chunks=new Map(),received=new Set()
  for(const key of rep.missing){
   const [c,d]=key.split(' @ ')
   if(!/^[A-Z]{3}$/.test(c)||!isIsoDate(d))continue
@@ -1803,15 +1803,22 @@ async function getOfficial(rep){
  for(const {c,dates} of chunks.values()){
    for(const d of dates){
     if(job.stop||Date.now()>=deadline||!extra)break
-    if(fxRateSync(c,d))continue
+    if(received.has(c+" @ "+d))continue
     $('#fxstep').textContent='НБУ · додатковий запит '+c+' · '+d
     extra--
     await request('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode='+c+'&date='+isoToYyyymmdd(d)+'&json',c,d,d)
    }
  }
  status.textContent=''
- const left=coverage().missing.length
- if(left)fxError=(job.stop?'Запит зупинено':job.error||'НБУ не повернув усі дати')+'. Бракує курсів: '+left+'. Спробуйте ще раз або заповніть лише пропуски. Отримані курси збережено в цій вкладці.'
+ const missing=coverage().missing,left=missing.length
+ let today=new Date().toISOString().slice(0,10);try{today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Kyiv'})}catch{}
+ const future=missing.some(key=>key.split(' @ ')[1]>today)
+ if(refresh){
+ const count=rep.missing.filter(key=>received.has(key)).length
+ if(count===rep.missing.length)ratesOrigin='НБУ'
+ fxError='Оновлено з НБУ: '+count+' із '+rep.missing.length+'.'+(count<rep.missing.length?' Для решти збережено попередні значення.':'')
+ }
+ if(left)fxError=(job.stop?'Запит зупинено':future?'Є майбутні дати. Перевірте звіт або дочекайтеся публікації курсу':job.error||'НБУ не повернув усі дати')+'. Бракує курсів: '+left+'. Спробуйте ще раз або заповніть лише пропуски. Отримані курси збережено в цій вкладці.'
  nbuJob=null
 }
 function pasteCSV(){
@@ -1835,7 +1842,10 @@ async function run(auto=false){
  if(st.meta.periodStart>Y+'-12-31'||st.meta.periodEnd&&st.meta.periodEnd<Y+'-01-01')throw Error('Обраний рік поза періодом звіту. Змініть рік або файл.')
  await step(1,st.warnings.some(x=>x.code!=='META_FROM_FILENAME')?'Перевірити':'FIFO')
  let rep=coverage()
- if(!rep.ready&&auto&&!demo){
+ if(auto==='refresh'&&!demo){
+ const all=getFxCoverageReport(st,Y,true)
+ await getOfficial(all,true);rep=coverage()
+ }else if(!rep.ready&&auto&&!demo){
  await getOfficial(rep);rep=coverage()
  }
  if(!rep.ready){busy=false;go(4);return}
@@ -1849,7 +1859,7 @@ async function run(auto=false){
  F=state.f1=buildF1Model(st,state.assetIndex,fifo.matches,cfg);T=state.taxSummary=summarize(F,divs,withheld,cfg)
  O=portfolio();A=checks();await step(5)
  }catch(e){fatal=e.message;T=F=null}
- busy=false;go(0)
+ busy=false;go(auto==='refresh'&&!fatal?4:0)
 }
 const nav=n=>btn(labels[n],n===8?'more()':'go('+n+')',n===route||n===8&&![0,1,5].includes(route)?'on':'',n)
 function more(){pop('Усі розділи',`<nav>${labels.slice(0,8).map((_,i)=>nav(i)).join('')}</nav>${btn('Змінити рік','chooseYear()','outline full mt')+btn('Новий звіт','home()','soft full mt',9)}`)}
@@ -1959,11 +1969,14 @@ function dividends(){
  return `<details><summary>${x.date} · ${st.withholdings.includes(x)?'Утримання / повернення':'Виплата'} · ${num(x.amount)} ${E(x.currency)} ${used?'':'· перевірити'}</summary>${E(x.description)}${row('Курс',r||'—')+row('Потік',r?money(x.amount*r):'—')+source(x)}</details>`}).join('')||'Немає виплат за обраний рік')
 }
 
+function requestRefresh(){
+ pop('Оновити курси НБУ',note('Курси за датами операцій, зокрема введені вручну, буде замінено лише там, де НБУ поверне дані. Податок буде перераховано.')+btn('Оновити та перерахувати',"run('refresh')",'primary mt full'))
+}
 function fxView(){
  const r=coverage(),n=r.needs,miss=r.missing
  return box(`<div class="between wrap"><h2>Покриття за датами</h2><b>${(r.required||0)-miss.length} / ${r.required||0} · ${r.pct}%</b></div><div class="bar mt"><i style="width:${r.pct}%"></i></div><p>${E(n.currencies.join(', '))} · ${E(n.startIso)} — ${E(n.endIso)}<br>Джерело · ${E(ratesOrigin||'очікуємо дані')}</p>
- <div class="tags">${!demo&&miss.length?btn('Завантажити відсутні курси НБУ','run(true)','primary',12):''}${btn('Обрати JSON',"$('#fxfile').click()",'outline',9)}${fxStore.maps.size?btn('Зберегти курси','saveFX()','outline',15):''}</div>
- ${fxError?note(E(fxError)):''}<div class="mt">${n.currencies.map(c=>`<a rel="noreferrer" target="_blank" href="${E(buildNbuRangeUrl(c,n.startIso,n.endIso))}">НБУ · ${E(c)}</a> &nbsp; `).join('')}</div><div id="fxmsg" role="status"></div>`)+
+ <div class="tags">${!demo&&miss.length?btn('Завантажити відсутні курси НБУ','run(true)','primary',12):!demo&&r.required?btn('Оновити з НБУ','requestRefresh()','outline'):''}${btn('Обрати JSON',"$('#fxfile').click()",'outline',9)}${fxStore.maps.size?btn('Зберегти курси','saveFX()','outline',15):''}</div>
+ ${fxError?note(E(fxError),miss.length?'amber':'soft'):''}<div class="mt">${n.currencies.map(c=>`<a rel="noreferrer" target="_blank" href="${E(buildNbuRangeUrl(c,n.startIso,n.endIso))}">НБУ · ${E(c)}</a> &nbsp; `).join('')}</div><div id="fxmsg" role="status"></div>`)+
  `<div class="two mt">${box(`<h2>${miss.length?'Заповніть пропуски':'Додати курс'}</h2><p>Гривень за 1 одиницю валюти. Приймаються крапка й кома.</p><div id="manual" class="gap" style="max-height:340px;overflow:auto">${miss.slice(0,30).map(k=>`<label class="between">${E(k)}<input data-gap="${E(k)}" style="width:48%" inputmode="decimal" placeholder="0,0000"></label>`).join('')||`<label>Дата<input id="rd" type="date" value="${E(st.meta.periodEnd||Y+'-12-31')}"></label><label>Валюта<input id="rc" value="USD"></label><label>Курс<input id="rv" inputmode="decimal"></label>`}</div>${miss.length>30?'<small>Перші 30 дат. Збережіть для продовження.</small>':''}${btn('Застосувати','manualFX()','primary mt full')}`)}
  ${box(`<h2>Вставити з Excel або НБУ</h2><p>Скопіюйте JSON за посиланням вище або три колонки без заголовків — дата, валюта, курс.</p><textarea id="paste" aria-label="Курси" placeholder="15.01.${Y} USD 42,1234&#10;16.01.${Y} EUR 45,6789"></textarea><small>Нові значення замінять збіги за валютою та датою. Результат перерахується автоматично.</small>${btn('Застосувати таблицю',"pasteRates($('#paste').value)",'primary mt full')}`)}</div>
  <div class="box mt"><h2>Таблиця курсів</h2><div class="mt">${search('rateList','USD або дата YYYY-MM-DD')}</div><div id="list"></div></div>`
