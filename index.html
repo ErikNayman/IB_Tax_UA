@@ -564,7 +564,7 @@ function ddmmyyyy_to_iso(s) {
 function buildNbuRangeUrl(ccy, startIso, endIso) {
   const start = isoToYyyymmdd(startIso);
   const end = isoToYyyymmdd(endIso);
-  return `https://bank.gov.ua/NBU_Exchange/exchange_site?start=${start}&end=${end}&valcode=${encodeURIComponent(String(ccy).toLowerCase())}&sort=exchangedate&order=desc&json=`;
+  return `https://bank.gov.ua/NBU_Exchange/exchange_site?start=${start}&end=${end}&valcode=${encodeURIComponent(String(ccy).toLowerCase())}&sort=exchangedate&order=desc&json`;
 }
 
 /* =========================
@@ -694,51 +694,6 @@ async function loadFxFromFiles(files, progressCb) {
   }
 }
 
-async function downloadNbuFxBundleOnline(needs, progressCb) {
-  const progress = progressCb || (()=>{});
-  const bundle = {
-    format:"fx_bundle_v1",
-    provider:"NBU",
-    generatedAt:new Date().toISOString(),
-    range:{ start:needs.startIso, end:needs.endIso },
-    currencies:{}
-  };
-
-  for (const ccy of needs.currencies) {
-    progress(`Завантажую ${ccy}…`);
-    const url = buildNbuRangeUrl(ccy, needs.startIso, needs.endIso);
-
-    let res;
-    try { const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),18000); try {res=await fetch(url,{signal:ctrl.signal})} finally {clearTimeout(timer)} }
-    catch {
-      throw new Error(
-        "НБУ не відповідає. Відкрийте посилання, скопіюйте JSON і виберіть «Вставити з НБУ або Excel». Для кількох дат можна ввести курс вручну."
-      );
-    }
-    if (!res.ok) throw new Error(`НБУ: HTTP ${res.status} для ${ccy}`);
-
-    const data = await res.json();
-    const map = {};
-    for (const it of data) {
-      if(String(it.cc).toUpperCase()!==ccy)continue;
-      const iso = ddmmyyyy_to_iso(it.exchangedate);
-      if (!isIsoDate(iso)) continue;
-      const rate = Number(it.rate_per_unit ?? (Number(it.rate) / Number(it.units ?? 1)));
-      if (!Number.isFinite(rate) || rate <= 0) continue;
-      map[iso] = rate;
-    }
-    if (Object.keys(map).length === 0) throw new Error(`НБУ: порожні дані для ${ccy}.`);
-
-    bundle.currencies[ccy] = map;
-  }
-
-  progress(`Готово ✅ Валют: ${Object.keys(bundle.currencies).length}`);
-  return bundle;
-}
-
-/* =========================
-   FX needs + links + coverage
-========================= */
 function computeFxNeeds(statement, taxYear) {
   const yPrefix = String(taxYear) + "-";
   let minDate = null;
@@ -1778,7 +1733,7 @@ function home(){
  <section class="box upload"><div class="between yearline"><b>Податковий рік</b>${years()}</div>
  <div class="drop center" id="drop" onclick="$('#csv').click()"><div class="disc">${icon(9,28)}</div><h2>Звіт Interactive Brokers</h2><div class="mut mt">Перетягніть CSV або виберіть файл із пристрою</div><button class="primary">Обрати CSV-файл</button><small class="block">Activity Statement · English · CSV</small></div>
  ${btn('Спробувати на прикладі','sample()','full soft',12)}
- <div class="center mt">${btn('Як отримати звіт в IBKR?','guide()','link mini')}</div>
+ <div class="center mt">${btn('Вставити CSV','pasteCSV()','link mini')} ${btn('Як отримати звіт в IBKR?','guide()','link mini')}</div>
  <div class="flex mt">${icon(11)}<small>Звіт залишається на пристрої. До НБУ надсилаються лише валюти й дати.</small></div></section></main>
  <footer class="between wrap"><span>HUGS Tax &nbsp; · &nbsp; Ядро 2026.2</span><span>Розрахунок для фізичних осіб — резидентів України</span></footer>`
  const d=$('#drop');d.ondragover=e=>{e.preventDefault();d.classList.add('drag')};d.ondragleave=()=>d.classList.remove('drag');d.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)loadFile(e.dataTransfer.files[0])};scrollTo(0,0)
@@ -1787,7 +1742,7 @@ function guide(){pop('Як підготувати звіт',`<div class="flow"><
 function year(y){if(busy||y===Y)return;Y=y;cfg=defaults();if(!st)return home();if(demo)return sample();run(true)}
 $('#csv').onchange=e=>{let f=e.target.files[0];e.target.value='';if(f)loadFile(f)}
 async function loadFile(f){if(busy)return;home();busy=true;try{rawFile=f.name;raw=parseCSV(await f.text());parseReport();await run(true)}catch(e){home();pop('Перевірте файл',note(E(e.message))+btn('Як підготувати CSV','guide()','link'))}finally{busy=false}}
-function parseReport(){st=parseFlexReport(raw,rawFile);if(!st.trades.length&&!st.cashIncomes.length&&!st.withholdings.length&&!st.positions.length)throw Error('Немає записів. Потрібен англомовний багатосекційний CSV із рядками Header та Data.');if([...st.cashIncomes,...st.withholdings].some(x=>!isIsoDate(x.date)))throw Error("Перевірте дати виплат у CSV.");state.statement=st;state.assetIndex=buildAssetIndex(st)}
+function parseReport(){st=parseFlexReport(raw,rawFile);if(!st.trades.length&&!st.cashIncomes.length&&!st.withholdings.length&&!st.positions.length)throw Error('Немає записів. Потрібен англомовний багатосекційний CSV із рядками Header та Data.');if([...st.cashIncomes,...st.withholdings].some(x=>!isIsoDate(x.date)||!/^[A-Z]{3}$/.test(x.currency)))throw Error("Перевірте дати виплат у CSV.");state.statement=st;state.assetIndex=buildAssetIndex(st)}
 function sample(){
  home();demo=true;let prev=Y-1,exp='20MAR'+String(Y).slice(-2)
  rawFile='Demo_'+prev+'0101_'+Y+'1231.csv'
@@ -1805,7 +1760,70 @@ function sample(){
 }
 
 const coverage=()=>getFxCoverageReport(st,Y),inYear=x=>x.date.startsWith(Y+'-'),inPeriod=t=>t.tradeDate<=Y+'-12-31'
-let fatal='',fxError='',attempt=0
+let nbuJob
+async function getOfficial(rep){
+ const job=nbuJob={stop:false},deadline=Date.now()+35000
+ const status=$('#status')
+ status.innerHTML='<span id="fxstep"></span><br>'+btn('Ввести курси самостійно','nbuJob.stop=true;nbuJob.ctrl?.abort()','link')
+ async function request(url,c,lo,hi){
+   const ctrl=job.ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),Math.min(11000,Math.max(1,deadline-Date.now())))
+   try{
+    const res=await fetch(url,{signal:ctrl.signal,credentials:'omit',referrerPolicy:'no-referrer'})
+    if(!res.ok)throw Error('HTTP '+res.status)
+    const items=await res.json(),map={}
+    if(!Array.isArray(items))throw Error()
+    for(const it of items){
+      const d=ddmmyyyy_to_iso(it?.exchangedate)
+      if(!isIsoDate(d)||d<lo||d>hi||String(it.cc).toUpperCase()!==c)continue
+      const v=Number(it.rate_per_unit??(Number(it.rate)/Number(it.units??1)))
+      if(Number.isFinite(v)&&v>0&&!fxRateSync(c,d))map[d]=v
+    }
+    if(!job.stop&&Object.keys(map).length){
+      loadFxFromBundle({currencies:{[c]:map}})
+      ratesOrigin=[...new Set([ratesOrigin,'НБУ'].filter(Boolean))].join(' + ')
+    }
+   }catch(err){if(!job.stop)job.error=err.name==='AbortError'?'Вичерпано час очікування':err.message?.startsWith('HTTP')?err.message:'Немає відповіді НБУ'}
+   finally{clearTimeout(timer)}
+ }
+ const chunks=new Map()
+ for(const key of rep.missing){
+  const [c,d]=key.split(' @ ')
+  if(!/^[A-Z]{3}$/.test(c)||!isIsoDate(d))continue
+  const id=c+d.slice(0,4)
+  if(!chunks.has(id))chunks.set(id,{c,dates:[]})
+  chunks.get(id).dates.push(d)
+ }
+ let i=0,extra=5
+ for(const {c,dates} of chunks.values()){
+   if(job.stop||Date.now()>=deadline)break
+   const lo=dates[0],hi=dates[dates.length-1]
+   $('#fxstep').textContent='НБУ · '+c+' · '+lo+' — '+hi+' ('+(++i)+'/'+chunks.size+')'
+   await request(buildNbuRangeUrl(c,lo,hi),c,lo,hi)
+ }
+ for(const {c,dates} of chunks.values()){
+   for(const d of dates){
+    if(job.stop||Date.now()>=deadline||!extra)break
+    if(fxRateSync(c,d))continue
+    $('#fxstep').textContent='НБУ · додатковий запит '+c+' · '+d
+    extra--
+    await request('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode='+c+'&date='+isoToYyyymmdd(d)+'&json',c,d,d)
+   }
+ }
+ status.textContent=''
+ const left=coverage().missing.length
+ if(left)fxError=(job.stop?'Запит зупинено':job.error||'НБУ не повернув усі дати')+'. Бракує курсів: '+left+'. Спробуйте ще раз або заповніть лише пропуски. Отримані курси збережено в цій вкладці.'
+ nbuJob=null
+}
+function pasteCSV(){
+ pop('Вставити звіт IBKR','<p>Скопіюйте вміст CSV разом із рядками Header і Data. Обробка відбувається на пристрої.</p><textarea id="reportText" aria-label="Текст CSV" spellcheck="false" autocorrect="off" style="min-height:180px"></textarea>'+btn('Розрахувати','fromText()','primary full mt'))
+}
+function fromText(){
+ const t=$('#reportText').value
+ if(!t.trim())return toast('Вставте текст CSV.')
+ loadFile(new File([t],'IBKR.csv',{type:'text/csv'}))
+}
+
+let fatal='',fxError=''
 async function run(auto=false){
  clearTimeout(progressTimer);$("#toast").textContent=""
  shut();busy=true;T=F=state.taxSummary=state.f1=state.fifo=null;proof.clear();M=[];O=[];fatal=fxError='';audit=verifyOptions(st,Y);labRev++
@@ -1818,10 +1836,7 @@ async function run(auto=false){
  await step(1,st.warnings.some(x=>x.code!=='META_FROM_FILENAME')?'Перевірити':'FIFO')
  let rep=coverage()
  if(!rep.ready&&auto&&!demo){
- const id=++attempt
- $('#status').innerHTML=btn('Ввести курси самостійно','attempt++','link')
- try{let b=await Promise.race([downloadNbuFxBundleOnline(rep.needs),new Promise((_,reject)=>{let j=setInterval(()=>{if(id!==attempt||!busy){clearInterval(j);reject(Error('Автозапит зупинено.'))}},150)})]);if(id===attempt){loadFxFromBundle(b);ratesOrigin='НБУ'}}catch(e){fxError=e.message}
- attempt++;rep=coverage()
+ await getOfficial(rep);rep=coverage()
  }
  if(!rep.ready){busy=false;go(4);return}
  await step(2,(rep.required||0)+' курсів')
@@ -1947,7 +1962,7 @@ function dividends(){
 function fxView(){
  const r=coverage(),n=r.needs,miss=r.missing
  return box(`<div class="between wrap"><h2>Покриття за датами</h2><b>${(r.required||0)-miss.length} / ${r.required||0} · ${r.pct}%</b></div><div class="bar mt"><i style="width:${r.pct}%"></i></div><p>${E(n.currencies.join(', '))} · ${E(n.startIso)} — ${E(n.endIso)}<br>Джерело · ${E(ratesOrigin||'очікуємо дані')}</p>
- <div class="tags">${!demo&&n.currencies.length?btn('Отримати з НБУ','refreshFX()','primary',12):''}${btn('Обрати JSON',"$('#fxfile').click()",'outline',9)}${fxStore.maps.size?btn('Зберегти курси','saveFX()','outline',15):''}</div>
+ <div class="tags">${!demo&&miss.length?btn('Завантажити відсутні курси НБУ','run(true)','primary',12):''}${btn('Обрати JSON',"$('#fxfile').click()",'outline',9)}${fxStore.maps.size?btn('Зберегти курси','saveFX()','outline',15):''}</div>
  ${fxError?note(E(fxError)):''}<div class="mt">${n.currencies.map(c=>`<a rel="noreferrer" target="_blank" href="${E(buildNbuRangeUrl(c,n.startIso,n.endIso))}">НБУ · ${E(c)}</a> &nbsp; `).join('')}</div><div id="fxmsg" role="status"></div>`)+
  `<div class="two mt">${box(`<h2>${miss.length?'Заповніть пропуски':'Додати курс'}</h2><p>Гривень за 1 одиницю валюти. Приймаються крапка й кома.</p><div id="manual" class="gap" style="max-height:340px;overflow:auto">${miss.slice(0,30).map(k=>`<label class="between">${E(k)}<input data-gap="${E(k)}" style="width:48%" inputmode="decimal" placeholder="0,0000"></label>`).join('')||`<label>Дата<input id="rd" type="date" value="${E(st.meta.periodEnd||Y+'-12-31')}"></label><label>Валюта<input id="rc" value="USD"></label><label>Курс<input id="rv" inputmode="decimal"></label>`}</div>${miss.length>30?'<small>Перші 30 дат. Збережіть для продовження.</small>':''}${btn('Застосувати','manualFX()','primary mt full')}`)}
  ${box(`<h2>Вставити з Excel або НБУ</h2><p>Скопіюйте JSON за посиланням вище або три колонки без заголовків — дата, валюта, курс.</p><textarea id="paste" aria-label="Курси" placeholder="15.01.${Y} USD 42,1234&#10;16.01.${Y} EUR 45,6789"></textarea><small>Нові значення замінять збіги за валютою та датою. Результат перерахується автоматично.</small>${btn('Застосувати таблицю',"pasteRates($('#paste').value)",'primary mt full')}`)}</div>
@@ -1972,7 +1987,6 @@ async function editRates(fn,origin){
  $('#app').setAttribute('inert','');$('#app').style.pointerEvents='none'
  try{await fn();ratesOrigin=[...new Set([ratesOrigin,origin].filter(Boolean))].join(' + ');await run(false)}catch(e){fxStore.maps=snap;fxStore.meta=meta;toast(e.message);if($('#fxmsg'))$('#fxmsg').innerHTML=note(E(e.message))}finally{busy=false;app.removeAttribute('inert');app.style.pointerEvents=''}
 }
-function refreshFX(){toast('Запит до НБУ…');editRates(async()=>loadFxFromBundle(await downloadNbuFxBundleOnline(coverage().needs)),'НБУ')}
 $('#fxfile').onchange=e=>{let files=Array.from(e.target.files);e.target.value='';if(files.length)editRates(async()=>{for(let f of files){const b=JSON.parse(await f.text());if(b.demo&&!demo)throw Error('Файл містить умовні курси.');if(Array.isArray(b))loadFxFromNbuArray(b);else loadFxFromBundle(b)}},'Файл JSON')}
 function settings(){
  return `<form onsubmit="saveConfig(event)">${box(`<h2>Ставки за ${Y} рік</h2><p>Задайте ставки у відсотках. Зміни діють до зміни звіту або року.</p><div class="two">${[['pitInvestRate','ПДФО · інвестприбуток'],['milInvestRate','Військовий збір · інвестприбуток'],['pitDivRate','ПДФО · іноземні дивіденди'],['milDivRate','Військовий збір · дивіденди']].map(([k,l])=>`<label>${l}, %<input required type="number" min="0" max="100" step="0.01" name="${k}" value="${round2(cfg[k]*100)}"></label>`).join('')}</div>
