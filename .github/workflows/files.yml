@@ -2,7 +2,7 @@ name: Native Safari Files and Excel
 on:
   push:
     branches: [qa/safari-2027-1]
-    paths: ['.github/workflows/files.yml', 'qa/phone-native.sh']
+    paths: ['.github/workflows/files.yml', 'qa/review-native.sh']
 permissions:
   contents: read
 jobs:
@@ -15,19 +15,18 @@ jobs:
           persist-credentials: false
       - name: Start iPhone Simulator
         run: |
-          if [ -d /Applications/Xcode_26.2.app ]; then
-            export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
-            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          fi
           xcodebuild -version
           xcrun simctl list runtimes
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for k,v in reversed(list(json.load(sys.stdin)['devices'].items())) if k.endswith('iOS-26-2') for d in v if d['name']=='iPhone Air'))")
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for k,v in reversed(list(json.load(sys.stdin)['devices'].items())) if k.endswith('iOS-18-5') for d in v if d['name']=='iPhone 16'))")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
           open -a Simulator --args -CurrentDeviceUDID "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl list devices | grep Booted
-          xcrun simctl openurl "$UDID" 'https://eriknayman.github.io/IB_Tax_UA/'
-          sleep 6
       - name: Test on Mobile Safari
-        run: bash qa/phone-native.sh
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 &
+          sleep 1
+          xcrun simctl openurl "$UDID" 'http://127.0.0.1:8080/'
+          sleep 6
+          bash qa/review-native.sh
