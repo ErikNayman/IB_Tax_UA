@@ -1951,7 +1951,63 @@ function home(){
 }
 function guide(){pop('Як підготувати звіт',`<div class="flow"><div><b>1. Увійдіть у Client Portal</b>Знайдіть Statements у розділі Performance & Reports.</div><div><b>2. Оберіть Activity Statement</b>Формат CSV, мова English. Потрібні повні секції Trades з колонкою Code, Dividends, Withholding Tax Interest, Bond Maturity та Open Positions.</div><div><b>3. Включіть історію лотів</b>Почніть з дати придбання найстарішого активу, закритого у звітному році. Оберіть усі роки разом. Для шорту потрібен код O. Якщо немає ID, порівнюються реквізити виконань. Кінець періоду — 31.12.${Y} або остання доступна дата.</div><div><b>4. Завантажте файл без змін</b>Не пересохраняйте CSV у Excel. Якщо бракує історії, звірте записи з підтвердженнями брокера.</div></div>${btn('Обрати CSV',"shut();$('#csv').click()","primary full",9)}`.replace('Не пересохраняйте','Не перезберігайте'))}
 function year(y){if(busy||y===Y)return;Y=y;cfg=defaults();if(!st)return home();if(demo)return sample();run(true)}
-for(const id of ['csv','extra'])$('#'+id).onchange=e=>{const list=[...e.target.files];e.target.value='';upload(list,id==='extra')}
+const mobileApple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+function reviewCSV(input,append){
+ const batch=[]
+ function show(message=''){
+  pop('Перевірте звіти',`<p>Отримано CSV · <b id="receivedCount">${batch.length}</b>${append?' · Уже в розрахунку · '+files.length:''}</p>
+  ${message?note(E(message)):''}
+  <div style="overflow-wrap:anywhere">${batch.map((f,i)=>`<div class="between"><span>${E(f.name)}</span><button class="outline mini" data-remove="${i}" aria-label="Вилучити файл ${i+1}">×</button></div>`).join('')}</div>
+  <p>Звірте список з обраними файлами. Якщо Safari передав не всі звіти, додайте їх по одному або вставте текст CSV. Без попередніх покупок результат FIFO може бути неточним.</p>
+  <div class="tags"><button id="pickMore" class="outline">Додати CSV</button><button id="pasteMore" class="outline">Вставити текст CSV</button></div>
+  <div id="pasteArea"></div>
+  <button id="confirmCSV" class="primary full mt" ${batch.length?'':'disabled'}>Розрахувати · ${batch.length} CSV</button>`)
+  const panel=$('.panel')
+  panel.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{batch.splice(+b.dataset.remove,1);show()})
+  $('#confirmCSV').onclick=()=>{shut();upload(batch,append)}
+  $('#pickMore').onclick=()=>{
+   const next=document.createElement('input')
+   next.type='file';next.multiple=true;next.accept='.csv,text/csv';next.hidden=true
+   panel.append(next)
+   next.onchange=()=>read(next,panel)
+   next.click()
+  }
+  $('#pasteMore').onclick=()=>{
+   $('#pasteArea').innerHTML='<textarea id="addText" aria-label="Текст CSV" spellcheck="false" autocorrect="off"></textarea><button class="outline" id="addReport">Додати текст або повернутися без нього</button>'
+   $('#addText').focus()
+   $('#pasteMore').disabled=$('#pickMore').disabled=true
+   panel.querySelectorAll('[data-remove]').forEach(b=>b.disabled=true)
+   $('#confirmCSV').disabled=true
+   $('#addReport').onclick=()=>{
+    const t=$('#addText').value
+    if(t.trim())batch.push(new File([t],'IBKR-'+(batch.length+1)+'.csv',{type:'text/csv'}))
+    show()
+   }
+  }
+ }
+ async function read(el,previous){
+  if(previous&&!previous.isConnected)return
+  const selected=Array.from(el.files)
+  if(!selected.length)return
+  pop('Читаємо CSV','<p>Файлів · '+selected.length+'</p>')
+  const panel=$('.panel'),failed=[]
+  for(const f of selected){
+   try{
+    const data=await f.arrayBuffer()
+    if(!data.byteLength)throw Error()
+    batch.push(new File([data],f.name,{type:'text/csv'}))
+   }catch{failed.push(f.name)}
+  }
+  el.value=''
+  if(panel.isConnected)show(failed.length?'Не вдалося прочитати · '+failed.join(', '):'')
+ }
+ read(input)
+}
+for(const id of ['csv','extra'])$('#'+id).onchange=async e=>{
+ const el=e.target
+ if(mobileApple)return reviewCSV(el,id==='extra')
+ try{await upload([...el.files],id==='extra')}finally{el.value=''}
+}
 function loadFile(f){return upload([f])}
 function parseReport(){st=parseFlexReport(raw,rawFile);if(!st.trades.length&&!st.cashIncomes.length&&!st.withholdings.length&&!st.positions.length)throw Error('Немає записів. Потрібен англомовний багатосекційний CSV із рядками Header та Data.');if([...st.cashIncomes,...st.withholdings].some(x=>!isIsoDate(x.date)||!/^[A-Z]{3}$/.test(x.currency)))throw Error("Перевірте дати виплат у CSV.");state.statement=st;state.assetIndex=buildAssetIndex(st)}
 function sample(){
