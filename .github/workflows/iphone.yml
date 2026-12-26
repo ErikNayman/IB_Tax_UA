@@ -24,6 +24,4 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl list devices | grep Booted
       - name: Test on Mobile Safari
-        run: |
-          python3 -m http.server 8080 --bind 127.0.0.1 &
-          TEST_URL=http://127.0.0.1:8080/ python3 -u qa/review.py
+        run: python3 -u qa/review.py
