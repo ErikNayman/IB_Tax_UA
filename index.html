@@ -14,7 +14,8 @@ aside{background:var(--card);position:fixed;top:0;bottom:0;left:0;width:219px;bo
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:620px){.tags{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.tags>*+*{margin:0}}
 @media(max-width:355px){.page .logo{font-size:16px}.page .logo svg{width:26px}.page .logo b,.page .flex>*+*{margin-left:5px}.page button.mobile{white-space:nowrap;padding:6px}.page .pill{padding:5px}}
-</style></head><body><div id="app"></div><div id="overlay"></div><div id="toast" role="status"></div><input hidden type="file" id="csv" accept=".csv,text/csv"><input hidden type="file" id="fxfile" multiple accept=".json,application/json">
+.years{flex-wrap:wrap;max-width:100%}.history{margin-bottom:14px;overflow-wrap:anywhere}.history summary{color:var(--good)}.history small{display:block}.history .row{font-size:14px}.notice{white-space:pre-line;overflow-wrap:anywhere}.box+.box,.notice+#content{margin-top:14px}@media(max-width:620px){.yearline{flex-wrap:wrap}.years{margin-top:6px}.history{padding:12px}.history button{display:block;width:100%;margin-top:8px}}
+</style></head><body><div id="app"></div><div id="overlay"></div><div id="toast" role="status"></div><input hidden type="file" id="extra" multiple accept=".csv,text/csv"><input hidden type="file" id="csv" multiple accept=".csv,text/csv"><input hidden type="file" id="fxfile" multiple accept=".json,application/json">
 
 <script>
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function(a,b){return this.split(a).join(b)};
@@ -144,6 +145,7 @@ function parseCSV(text) {
       field += c; i++; continue;
     }
   }
+  if(inQuotes)throw Error("CSV: незакриті лапки.")
   if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
   return rows;
 }
@@ -240,6 +242,7 @@ function parseIbOptionSymbol(symbolRaw) {
   return { kind:"OPTION", underlying, expiry, strike, right:rightToken, multiplier:100 };
 }
 function makeAssetKey(assetCategory, currency, symbolRaw) {
+  if(isBond(assetCategory))return {assetKey:'BOND|'+currency+'|'+symbolRaw.trim().replace(/\s+/g,' '),instrument:{kind:'BOND'},kind:'BOND'}
   const opt = parseIbOptionSymbol(symbolRaw);
   if (opt) {
     return {
@@ -351,6 +354,8 @@ function parseFlexReport(rows, fileName) {
       const currency = String(obj["Currency"]||"").trim();
       const symbolRaw = String(obj["Symbol"]||"").trim();
       const dtRaw = String(obj["Date/Time"]||"").trim();
+      if(/^(forex|fx|cash)$/i.test(assetCategory)){st.skipped=(st.skipped||0)+1;continue}
+      if(obj["DataDiscriminator"]&&/^(closedlot|lot|washsale)$/i.test(obj["DataDiscriminator"]))continue
 
       const qty = parseNumber(obj["Quantity"]);
       const tPrice = parseNumber(obj["T. Price"]);
@@ -362,7 +367,7 @@ function parseFlexReport(rows, fileName) {
 
       if(!/^[A-Z]{3}$/.test(currency)&&symbolRaw&&dtRaw)throw Error("Перевірте валюту "+currency);
       if (!currency || !symbolRaw || !dtRaw || qty === null || proceeds === null) {
-        if(event || (/option/i.test(assetCategory)&&symbolRaw))throw Error("Неповні дані опціону в Trades, рядок "+(rowIndex+1)+". Перевірте Quantity та Proceeds.");
+        if(symbolRaw&&dtRaw)throw Error("Неповний рядок Trades "+(rowIndex+1)+". Перевірте кількість і суму.");if(event || (/option/i.test(assetCategory)&&symbolRaw))throw Error("Неповні дані опціону в Trades, рядок "+(rowIndex+1)+". Перевірте Quantity та Proceeds.");
         continue;
       }
 
@@ -378,6 +383,7 @@ function parseFlexReport(rows, fileName) {
         id:`${fileName}:Trades:${rowIndex+1}`,
         asset:{assetCategory,currency,symbolRaw,instrument:ak.instrument,assetKey:ak.assetKey,kind:ak.kind},
         dateTime:iso,
+        tradeId:String(obj['Trade ID']||obj.TradeID||obj['Transaction ID']||'').trim(),broker:parseNumber(obj['Realized P/L']??obj['Realized P&L']),
         tradeDate,
         quantity:qty,
         tradePrice:tPrice,
@@ -538,6 +544,7 @@ function buildAssetIndex(statement) {
 }
 function humanNameFromAssetKey(assetIndex, assetKey) {
   const m = assetIndex.get(assetKey);
+  if(assetKey.startsWith('BOND|'))return 'Облігація · '+assetKey.split('|')[2]+' · '+assetKey.split('|')[1]
   if (!m) return assetKey;
   if (m.kind === "STOCK") {
     const isinPart = m.isin ? ` (ISIN ${m.isin})` : "";
@@ -980,9 +987,9 @@ function computeDeclarationNumbers(statement, f1, taxSummary, settings) {
   const totalPIT = taxSummary.totals.pitUAH;
 
   const row108_income = Math.max(0, investProfit);
-  const row1010_income = Math.max(0, divIncome);
-  const row1010_pit_gross = Math.max(0, divPITgross);
-  const row1010_mil = Math.max(0, divMIL);
+  const row1010_income = Math.max(0, divIncome+taxSummary.interest.total);
+  const row1010_pit_gross = Math.max(0, divPITgross+taxSummary.interest.pit);
+  const row1010_mil = Math.max(0, divMIL+taxSummary.interest.mil);
 
   const row13 = investPIT + row1010_pit_gross;
   const row18 = Math.max(0, divCredit);
@@ -1079,6 +1086,7 @@ function exportPrintableF1(f1) {
   th, td { border: 1px solid #000; padding: 4px; vertical-align: top; }
   .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   @media print { button { display: none; } }
+.years{flex-wrap:wrap;max-width:100%}.history{margin-bottom:14px;overflow-wrap:anywhere}.history summary{color:var(--good)}.history small{display:block}.history .row{font-size:14px}.notice{white-space:pre-line;overflow-wrap:anywhere}.box+.box,.notice+#content{margin-top:14px}@media(max-width:620px){.yearline{flex-wrap:wrap}.years{margin-top:6px}.history{padding:12px}.history button{display:block;width:100%;margin-top:8px}}
 </style>
 </head><body>
 <button onclick="window.print()">Друк / Зберегти як PDF</button>
@@ -1230,6 +1238,7 @@ async function exportXlsx(statement, f1, taxSummary, settings) {
     ["Залік", fmt2(taxSummary.dividends.creditUAH)],
     ["ПДФО до сплати", fmt2(taxSummary.dividends.pitDueUAH)],
     ["ВЗ до сплати", fmt2(taxSummary.dividends.milUAH)],
+    [],["ПРОЦЕНТИ Й КУПОНИ"],["Проценти на залишок",taxSummary.interest.cash],["Купони",taxSummary.interest.coupon],["ПДФО з процентів",taxSummary.interest.pit],["ВЗ з процентів",taxSummary.interest.mil],
     [],
     ["РАЗОМ"],
     ["ПДФО всього", fmt2(taxSummary.totals.pitUAH)],
@@ -1296,6 +1305,8 @@ async function exportXlsx(statement, f1, taxSummary, settings) {
   }
 
   wb.push({name:"Опціони",cols:[{wch:115}],rows:[["Біржові опціони · премія врахована при закритті, поставка акцій окремо за страйком."],["Перевірте рік визнання та первинні документи."],...verifyOptions(statement,f1.taxYear).notes.map(t=>[t])]});
+  wb.push({name:"Звірка",cols:Array(8).fill({wch:22}),rows:[["Актив","Валюта","FIFO","IBKR","Різниця","Ціна грн","Курс грн","Разом грн"],...reconcile()]})
+  wb.push({name:"Виплати",cols:Array(7).fill({wch:24}),rows:[["Дата","Вид","Валюта","Сума","Курс","Гривні","Джерело"],...statement.cashIncomes.filter(inYear).map(x=>[x.date,x.kind,x.currency,x.amount,fxRateSync(x.currency,x.date),round2(x.amount*fxRateSync(x.currency,x.date)),x.file||rawFile])]})
   const blob=workbookBlob(wb);
   downloadBlob("HUGS_Tax_"+f1.taxYear+"_F1.xlsx",blob.type,blob);
 }
@@ -1311,7 +1322,7 @@ const state = {
 };
 const defaultLevy = year => year === 2024 ? 0.015 : 0.05;
 function ratesForYear(year, settings) {
-  if (year === settings.taxYear || (year > 2026 && settings.taxYear === 2026)) return settings;
+  if (year === settings.taxYear || (year > settings.taxYear && settings.taxYear >= 2025)) return settings;
   return { ...settings, milInvestRate: defaultLevy(year), milDivRate: defaultLevy(year) };
 }
 // IBKR Activity Statement. Use signed Proceeds exactly once, never add Basis/Realized P&L.
@@ -1461,8 +1472,9 @@ async function computeBaseTaxesForYear(year, settings){
   if (!state.fifo) state.fifo = await fifoInUAH(state.statement.trades);
 
   const sY = { ...ratesForYear(y, settings), taxYear: y, carryLossUAH: (y === settings.taxYear ? settings.carryLossUAH : 0) };
-  const other=await fifoInUAH(state.statement.trades.filter(t=>t.tradeDate<=y+"-12-31"));
+  checkLots(state.statement.trades.filter(t=>t.tradeDate<=y+"-12-31"));const other=await fifoInUAH(state.statement.trades.filter(t=>t.tradeDate<=y+"-12-31"));
   const f1 = buildF1Model(state.statement, state.assetIndex, other.matches, sY);
+  const int=interestFor(state.statement,sY)
 
   // Dividends for that year (may be 0)
   const div = await computeDividendsUAH(state.statement, sY);
@@ -1473,7 +1485,7 @@ async function computeBaseTaxesForYear(year, settings){
 
   const divPITgross = round2(divUAH * sY.pitDivRate);
   const divMIL = round2(divUAH * sY.milDivRate);
-  const credit = sY.useForeignTaxCredit ? Math.min(divPITgross, whDivUAH) : 0;
+  const credit = sY.useForeignTaxCredit ? Math.max(0,Math.min(divPITgross, whDivUAH)) : 0;
   const divPITdue = round2(divPITgross - credit);
 
   const investPIT = round2(f1.investTaxes.pitDueUAH);
@@ -1487,24 +1499,25 @@ async function computeBaseTaxesForYear(year, settings){
     investNetResultUAH: f1.totals.netResultUAH,
     investNetProfitUAH: f1.totals.netProfitUAH,
     investPIT, investMIL,
-    divPITdue, divMIL,
+    divPITdue:divPITdue+int.pit, divMIL:divMIL+int.mil,
     totalPIT, totalMIL,
     total: round2(totalPIT + totalMIL)
   };
 }
 function summarize(f1,div,whDiv,settings){
+    const interest=interestFor(st,settings)
     const divUAH = round2(div.totalUAH);
     const whDivUAH = round2(whDiv.totalUAH);
 
     const divPITgross = round2(divUAH * settings.pitDivRate);
     const divMIL = round2(divUAH * settings.milDivRate);
-    const credit = settings.useForeignTaxCredit ? Math.min(divPITgross, whDivUAH) : 0;
+    const credit = settings.useForeignTaxCredit ? Math.max(0,Math.min(divPITgross, whDivUAH)) : 0;
     const divPITdue = round2(divPITgross - credit);
 
-    const totalPIT = round2(f1.investTaxes.pitDueUAH + divPITdue);
-    const totalMIL = round2(f1.investTaxes.milDueUAH + divMIL);
+    const totalPIT = round2(f1.investTaxes.pitDueUAH + divPITdue + interest.pit);
+    const totalMIL = round2(f1.investTaxes.milDueUAH + divMIL + interest.mil);
 
-    const taxSummary = {
+    const taxSummary = {interest,
       invest: {
         incomeUAH: f1.totals.totalIncomeUAH,
         costUAH: f1.totals.totalCostUAH,
@@ -1592,8 +1605,8 @@ function buildSimEvents(settings){
   const start=valStr("#simOptBuyDate"),end=valStr("#simOptExpiry"),ccy=valStr("#simOptCcy");
   const sym=(valStr("#simOptUnderlying")||getSymbolFromAssetKey(underlyingKey)).toUpperCase();
   const key=normalizeAssetKey(sym,ccy),q=n*mult;
-  if(!isIsoDate(start)||!isIsoDate(end)||start>end||+start.slice(0,4)!==settings.taxYear||+end.slice(0,4)>2027||(!$("#onlyOpt").checked&&end<sellDate))
-    throw Error("Відкриття має бути у базовому році. Перевірте послідовність дат і дату завершення до кінця 2027 року.");
+  if(!isIsoDate(start)||!isIsoDate(end)||start>end||+start.slice(0,4)!==settings.taxYear||+end.slice(0,4)>limit||(!$("#onlyOpt").checked&&end<sellDate))
+    throw Error("Відкриття має бути у базовому році. Перевірте послідовність дат і дату завершення до кінця обраного горизонту.");
   if(!Number.isInteger(n)||n<=0||!(p>0&&mult>0&&k>0))throw Error("Перевірте параметри опціону.");
   const rate=fxRateSync(ccy,start);
   if(!rate)throw Error("Додайте курс "+ccy+" за "+start+" у розділі «Курси НБУ».");
@@ -1708,17 +1721,214 @@ const paths=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M3 7h17l-4-4M
 const icon=(n,s=19)=>`<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${n===8?3.5:1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[n]}"/></svg>`
 const logo=`<div class="logo"><svg width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#09694f"/><path d="M8 8h6v12H8zm14 8h6v12h-6z" fill="white"/><path d="M8 23h6v5H8zm14-15h6v5h-6zM14 15h8v6h-8z" fill="#90e5ae"/></svg><b>HUGS</b><em>Tax</em></div>`
 const art=`<svg class="art" viewBox="0 0 490 215" aria-hidden="true"><defs><pattern id="g" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#80aa98" opacity=".5"/></pattern><linearGradient id="mint" x2="0" y2="1"><stop stop-color="#8de2b5"/><stop offset="1" stop-color="#24a481"/></linearGradient></defs><rect x="5" y="12" width="475" height="197" fill="url(#g)"/><circle cx="364" cy="69" r="55" fill="#ffcd7a"/><g fill="none" stroke="#56b699" opacity=".6">${Array.from({length:22},(_,i)=>`<path d="M4 ${86+i*4} C110 ${8+i*6} 142 ${210+i} 260 ${110+i*4} S398 ${44+i*3} 483 ${74+i*5}"/>`).join('')}</g>${[0,1,2,3,4].map((i)=>`<g transform="translate(${56+i*73} 0)"><path d="M0 192V${163-i*23}l23-12 38 14v${27+i*23}z" fill="#9de6be"/><path d="M0 192V${163-i*23}l38 14v${15+i*23}l-1 10z" fill="url(#mint)"/><path d="M38 202v-${25+i*23}l23-12v${25+i*23}z" fill="#09775f"/></g>`).join('')}<path d="M32 133L130 82l65 14L296 35l-26-2m26 2-10 26" fill="none" stroke="#11956d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-const labels=['Огляд','Операції','Опціони','Дивіденди','Курси НБУ','Оптимізація','Декларація','Налаштування','Ще']
+const labels=['Огляд','Операції','Опціони','Виплати','Курси НБУ','Оптимізація','Декларація','Налаштування','Ще']
 const btn=(text,act,cls='outline',i)=>`<button class="${cls}" onclick="${act}">${i==null?'':icon(i)}<span>${text}</span></button>`
 const row=(k,v,c='')=>`<div class="row between"><div>${k}</div><strong class="${c}">${v}</strong></div>`
 const item=(k,v,act,c='')=>`<button class="item" onclick="${act}"><span>${k}</span><strong class="${c}">${v} ›</strong></button>`
 const note=(t,c='amber')=>`<div class="notice mt ${c}">${t}</div>`,box=t=>`<section class="box">${t}</section>`
-const years=()=>`<div class="years">${[2026,2025,2024].map(y=>btn(y,'year('+y+')',y===Y?'on':'')).join('')}</div>`
+
+const thisYear=Math.max(2026,new Date().getFullYear()),lastYear=Math.max(2027,thisYear),limit=lastYear+1
+let files=[],duplicate=0
+const isBond=a=>/bond|treasury bill|t-bill|fixed income/i.test(a)
+const byTime=(a,b)=>a.dateTime.localeCompare(b.dateTime)
+function readOne(name,rows){
+ const s=parseFlexReport(rows,name),headers=new Map(),ids=new Set(),pending=[]
+ const acc=a=>{if(a&&/^[A-Z]+\d{3,}/i.test(a.trim()))ids.add(a.trim().toUpperCase())}
+ for(let i=0;i<rows.length;i++){
+  const [section,type,...rest]=rows[i]
+  if(type==='Header'){headers.set(section,rest);continue}
+  if(type!=='Data'||!headers.has(section))continue
+  const o=rowToObject(headers.get(section),rest),date=o.Date||o['Report Date'],currency=(o.Currency||'').trim().toUpperCase(),description=(o.Description||o.Symbol||'').trim(),id=name+':cash:'+(i+1)
+  acc(o.Account||o['Account ID']);if(o['Field Name']==='Account')acc(o['Field Value'])
+  if(!date||/total/i.test(currency)||/total/i.test(date))continue
+  if(/^(Interest|Broker Interest Paid and Received|Bond Interest|Bond Interest Received|Bond Interest Paid|Coupons?|Interest Received)$/i.test(section)){
+    const amount=parseNumber(o.Amount||o['Interest Received']||o.Value)
+    if(amount===null||!isIsoDate(date)||!/^[A-Z]{3}$/.test(currency))throw Error(name+' · '+(i+1)+' — перевірте суму, валюту та дату процентів.')
+    const kind=amount<=0||/accrued|correction|reversal|debit int|bought|sold/i.test(description)||/Interest Paid$/i.test(section)?'REVIEW':/bond|coupon|купон/i.test(section+' '+description)?'COUPON':'INTEREST'
+    s.cashIncomes.push({id,kind,currency,date,amount,description:description||section})
+  }
+  if(/^Bond (Maturit(y|ies)|Redemptions?)$/i.test(section)||section==='Corporate Actions'&&/matur|redeem|redemption/i.test(description)&&isBond(o['Asset Category']||description)){
+    pending.push({id,symbol:(o.Symbol||o['Security ID']||'').trim(),date,currency,q:Math.abs(parseNumber(o.Quantity)||0),value:parseNumber(o.Value||o.Proceeds||o.Amount)})
+  }else if(section==='Corporate Actions')warn(s,'CORP','Перевірте корпоративну дію '+date+' · '+description)
+ }
+ if(!s.trades.length&&!s.cashIncomes.length&&!s.withholdings.length&&!s.positions.length&&!pending.length)throw Error(name+' — немає даних Activity Statement. Перевірте мову English і формат CSV.')
+ for(const x of [...s.cashIncomes,...s.withholdings])if(!isIsoDate(x.date)||!/^[A-Z]{3}$/.test(x.currency))throw Error(name+' — неправильна дата або валюта.')
+ for(const x of [...s.trades,...s.cashIncomes,...s.withholdings,...pending,...s.positions]){
+ x.file=name;x.line=Number(x.id.split(':').pop());x.origin=rows[x.line-1]
+ }
+ for(const t of s.trades)if(['0','-','N/A','--'].includes(t.tradeId))t.tradeId=''
+ const ds=[...s.trades.map(t=>t.tradeDate),...s.cashIncomes.map(t=>t.date),...s.withholdings.map(t=>t.date),...pending.map(t=>t.date)].sort()
+ return {name,s,ids,pending,lo:s.meta.periodStart||ds[0]||'',hi:s.meta.periodEnd||ds.slice(-1)[0]||''}
+}
+function mergeAll(input){
+ const fs=input.slice().sort((a,b)=>a.lo.localeCompare(b.lo)||a.hi.localeCompare(b.hi)||a.name.localeCompare(b.name))
+ if(new Set(fs.flatMap(f=>[...f.ids])).size>1)throw Error('Виявлено різні рахунки. Завантажте історію одного рахунку, щоб не змішувати лоти.')
+ const all=emptyStatement('IBKR'),identity=new Map(),groups=new Map(),redeem=[]
+ let removed=0
+ for(const f of fs){
+  for(const [key,dest] of [['trades',all.trades],['cashIncomes',all.cashIncomes],['withholdings',all.withholdings],['pending',redeem]]){
+   for(const x of (key==='pending'?f.pending:f.s[key])){
+    const data=key==='trades'?[x.asset.assetKey,x.dateTime,x.quantity,x.proceeds,x.commission,x.event]:[x.date,x.currency,x.description,x.kind,x.amount,x.symbol,x.q,x.value]
+    const sig=JSON.stringify([key,...data]),uid=x.tradeId||null
+    if(uid&&identity.has(uid)&&identity.get(uid)!==sig)throw Error('Різні значення угоди ID '+uid+'. Звірте звіти.')
+    if(uid)identity.set(uid,sig)
+    if(!groups.has(sig))groups.set(sig,{dest,identified:new Map(),counts:new Map(),anon:[],total:0})
+    const g=groups.get(sig);g.total++
+    g.counts.set(f,(g.counts.get(f)||0)+1)
+    if(uid)g.identified.set(uid,x);else g.anon.push(x)
+   }
+  }
+  all.warnings.push(...f.s.warnings.filter(w=>w.code!=='INSUFFICIENT_HISTORY_FOR_FIFO'))
+  all.accounts.push(...f.s.accounts)
+ }
+ for(const g of groups.values()){
+  const keep=[...g.identified.values()]
+  const n=Math.max(...g.counts.values())
+  for(const x of g.anon){if(keep.length>=n)break;keep.push(x)}
+  if(g.total>keep.length&&g.dest===all.trades){
+ const candidates=[...g.identified.values(),...g.anon]
+ const flags=new Set(candidates.filter(t=>t.opening||t.closing).map(t=>[t.opening,t.closing].join()))
+ if(flags.size>1)throw Error('Неоднозначні коди O/C. Перевірте '+keep[0].asset.symbolRaw+' '+keep[0].dateTime)
+ const marked=candidates.find(t=>t.opening||t.closing)
+ if(marked)for(let j=0;j<keep.length;j++)if(!keep[j].opening&&!keep[j].closing)keep[j]={...keep[j],opening:marked.opening,closing:marked.closing}
+ }
+ for(const x of keep)g.dest.push(x)
+  removed+=g.total-keep.length
+ }
+ for(const x of redeem){
+ const found=all.trades.filter(t=>t.asset.kind==='BOND'&&t.asset.symbolRaw===x.symbol&&(!x.currency||t.asset.currency===x.currency))
+ const cc=new Set(found.map(t=>t.asset.currency))
+ if(!x.symbol||!x.q||!(x.value>0)||!isIsoDate(x.date)||cc.size!==1){
+ (all.unresolved||(all.unresolved=[])).push(x);continue
+ }
+ const asset=found[0].asset
+ if(found.some(t=>!t.maturity&&t.tradeDate===x.date&&t.quantity===-x.q&&t.proceeds===x.value)){removed++;continue}
+ all.trades.push({...x,asset,dateTime:x.date+'T23:59:59',tradeDate:x.date,quantity:-x.q,netCash:x.value,proceeds:x.value,commission:0,opening:false,closing:true,event:'',maturity:true,broker:null})
+ }
+ const order=new Map(fs.map((f,i)=>[f.name,i]))
+ all.trades.sort((a,b)=>byTime(a,b)||order.get(a.file)-order.get(b.file)||a.line-b.line)
+ all.meta.periodStart=fs.map(f=>f.lo).filter(Boolean).sort()[0]
+ all.meta.periodEnd=fs.map(f=>f.hi).filter(Boolean).sort().slice(-1)[0]
+ if(fs.length>1&&fs.some(f=>!f.ids.size))warn(all,'ACCOUNT','Номер рахунку є не в усіх звітах. Переконайтесь, що це один рахунок.')
+ let through=''
+ for(const f of fs.filter(f=>f.s.meta.periodStart&&f.s.meta.periodEnd)){
+ if(through&&isoAddDays(through,1)<f.lo)warn(all,'GAP','Прогалина між звітами '+through+' — '+f.lo+'. Перевірте історію.')
+ through=maxIso(through,f.hi)
+ }
+ return {all,removed,fs}
+}
+function selectSnapshot(){
+ if(!files.length)return
+ const f=files.filter(f=>f.hi<=Y+'-12-31').sort((a,b)=>b.hi.localeCompare(a.hi))[0]
+ st.positions=f?.s.positions||[];st.meta.asOfDate=f?.hi||null
+ state.assetIndex=buildAssetIndex(st)
+}
+async function upload(list,append=false){
+ if(busy||!list.length)return
+ busy=true
+ try{
+ const batch=append?files.slice():[]
+ for(const f of list){
+ let name=f.name,i=1
+ while(batch.some(x=>x.name===name))name='('+ ++i+') '+f.name
+ batch.push(readOne(name,parseCSV(await f.text())))
+ }
+ const result=mergeAll(batch)
+ if(!append)home();else shut()
+ busy=true;files=result.fs;duplicate=result.removed;st=state.statement=result.all;raw=[];rawFile=files.map(f=>f.name).join(' · ')
+ await run(true)
+ }catch(e){pop('Перевірте звіти',note(E(e.message))+btn('Обрати файли повторно',"shut();$('#csv').click()",'primary mt'))}finally{busy=false}
+}
+function historyBox(){
+ if(!files.length)return ''
+ return `<details class="box history"><summary>Звіти · ${files.length} &nbsp; / &nbsp; Збіги вилучено · ${duplicate}</summary><small>Один рахунок. Однакові записи між файлами враховано за найбільшою кількістю повторів в одному файлі. Без ID перевірте однакові виконання.</small>${files.map(f=>row(E(f.name)+'<small>'+E(f.lo)+' — '+E(f.hi)+'</small>',f.s.trades.length+' угод')).join('')}${btn('Додати звіти',"$('#extra').click()",'soft mt')} ${btn('Додати з буфера','pasteCSV(true)','outline mt')} ${btn('Обрати заново',"$('#csv').click()",'outline mt')}</details>`
+}
+function checkLots(ts){
+ const missingBond=st.unresolved?.find(x=>!isIsoDate(x.date)||x.date<=Y+'-12-31')
+ if(missingBond)throw Error(missingBond.file+' · '+missingBond.line+' — для погашення потрібні Symbol, Date, Quantity, Value та однозначна валюта купівлі. Додайте історію облігації.')
+ const bal=new Map()
+ for(const t of ts.slice().sort(byTime)){
+ const k=t.asset.assetKey,q=t.quantity,b=bal.get(k)||0,opposite=b*q<0,missing=Math.abs(q)-(opposite?Math.abs(b):0)
+ const problem=m=>{throw Error(t.asset.symbolRaw+' · '+t.tradeDate+' · '+(t.file||'CSV')+' #'+(t.line||t.id.split(':').pop())+'. '+m)}
+ if(!q)problem('Нульова кількість.')
+ if(t.closing&&(!opposite||missing>1e-9&&!t.opening))problem('Закриття без достатнього лота. Залишок '+b+', операція '+q+'. Додайте попередні звіти з купівлею або відкриттям шорту.')
+ if(t.opening&&!t.closing&&opposite)problem('Код O суперечить залишку FIFO. Перевірте порядок і повноту історії.')
+ if(!t.opening&&q<0&&missing>1e-9&&!(t.asset.kind==='OPTION'&&!t.closing&&!t.event))problem('Бракує '+num(missing,4)+' од. Додайте історію. Для відкриття шорту потрібен код O.')
+ if(t.asset.kind==='OPTION'&&opposite&&missing>1e-9&&!t.opening)problem('Зміна напрямку без коду відкриття. Перевірте історію опціону.')
+ if(t.asset.kind==='OPTION'&&!t.opening&&!t.closing&&!opposite&&!t.event)problem('Для відкриття опціону потрібен код O. Додайте звіт із колонкою Code.')
+ bal.set(k,Math.abs(b+q)<1e-10?0:b+q)
+ }
+}
+
+
+function interestFor(s,cfg){
+ const items=s.cashIncomes.filter(x=>x.date.startsWith(cfg.taxYear+'-')&&['INTEREST','COUPON'].includes(x.kind))
+ function calc(kind){return round2(sum(items.filter(x=>x.kind===kind),x=>{let r=fxRateSync(x.currency,x.date);if(!r)throw Error('Немає курсу для процентів '+x.date);return x.amount*r}))}
+ const cash=calc('INTEREST'),coupon=calc('COUPON'),total=round2(cash+coupon)
+ return {cash,coupon,total,pit:round2(total*cfg.pitInterestRate),mil:round2(total*cfg.milDivRate)}
+}
+function interestBlock(){
+ const i=T.interest
+ return box('<h2>Проценти й купони</h2>'+row('Проценти на залишок',money(i.cash))+row('Купони облігацій',money(i.coupon))+row('ПДФО · '+pct(cfg.pitInterestRate),money(i.pit))+row('Військовий збір · '+pct(cfg.milDivRate),money(i.mil))+'<small>Позитивні виплати за іноземними інструментами. НКД, сторно та списання не зменшують дохід автоматично. Звірте їх окремо. Пільгові облігації та ОВДП потребують окремого розрахунку.</small>')
+}
+function reconcile(){
+ const map=new Map()
+ for(const m of M){
+ const c=m.from.asset.currency,k=m.assetKey
+ if(!map.has(k))map.set(k,{name:m.from.asset.symbolRaw,c,native:0,reported:0,ok:true,seen:new Set(),uah:0,price:0})
+ const r=map.get(k),p=parts(m)
+ r.native+=p.a+p.b;r.uah+=m.pnlUAH;r.price+=p.price
+ if(!r.seen.has(m.to)){
+ r.seen.add(m.to);if(m.to.broker==null)r.ok=false;else r.reported+=m.to.broker
+ }
+ }
+ return [...map.values()].map(r=>[r.name,r.c,round2(r.native),r.ok?round2(r.reported):'—',r.ok?round2(r.native-r.reported):'—',round2(r.price),round2(r.uah-r.price),round2(r.uah)])
+}
+function reconBox(){
+ const rows=reconcile()
+ return box(`<details><summary>Звірка з IBKR · ${rows.length} активів</summary><p>FIFO і Realized P/L порівнюються у валюті угоди. Розбіжності можливі через метод лотів, комісії та включення опціонної премії в ціну акцій. Валютна складова показана окремо. Прочерк означає, що у Trades бракує Realized P/L.</p>${rows.map(([name,c,n,b,d,p,f,total])=>`<details><summary>${E(name)} · ${E(c)} · Δ ${d==='—'?'—':num(d)}</summary>${row('FIFO · '+E(c),num(n))+row('IBKR · '+E(c),b==='—'?b:num(b))+row('Ціна й комісії',money(p))+row('Курс',money(f))+row('Разом',money(total))}</details>`).join('')}</details>`)
+}
+const cacheKey='hugs.tax.nbu.1'
+function saveOfficial(c,map){
+ try{
+ if(localStorage.getItem(cacheKey+'.off'))return
+ const a=JSON.parse(localStorage.getItem(cacheKey)||'{}')
+ a[c]={...a[c],...map}
+ localStorage.setItem(cacheKey,JSON.stringify(a))
+ }catch{cacheError=true}
+}
+let cacheError=false
+function cachedRates(){
+ if(demo)return
+ try{
+ if(localStorage.getItem(cacheKey+'.off'))return
+ const a=JSON.parse(localStorage.getItem(cacheKey)||'{}')
+ for(const k of coverage().missing){
+ const [c,d]=k.split(' @ '),v=a[c]?.[d]
+ if(Number.isFinite(v)&&v>0&&isIsoDate(d)){
+ loadFxFromBundle({currencies:{[c]:{[d]:v}}})
+ if(!ratesOrigin.includes('кеш'))ratesOrigin+=(ratesOrigin?' + ':'')+'НБУ · кеш'
+ }
+ }
+ }catch{cacheError=true}
+}
+function cacheInfo(){
+ try{
+ const off=localStorage.getItem(cacheKey+'.off')
+ return `<details class="mt"><summary>Кеш НБУ · ${off?'вимкнено':cacheError?'помилка запису':'увімкнено'}</summary><p>Зберігаються лише офіційні курси, дати й валюти в цьому браузері. Звіти та ручні значення не зберігаються. Очищення не змінить поточний розрахунок.</p>${btn(off?'Увімкнути':'Вимкнути й очистити','cacheAction('+(off?1:0)+')','soft')} ${btn('Очистити кеш','cacheAction(2)')}</details>`
+ }catch{return '<p>Браузер не дозволяє зберігати курси.</p>'}
+}
+function cacheAction(mode){
+ try{if(mode!==1)localStorage.removeItem(cacheKey);if(!mode)localStorage.setItem(cacheKey+'.off','1');if(mode===1)localStorage.removeItem(cacheKey+'.off');cacheError=false;go(4);toast('Налаштування кешу оновлено')}catch{toast('Кеш недоступний')}
+}
+
+
+const years=()=>`<div class="years">${Array.from({length:lastYear-2023},(_,i)=>lastYear-i).map(y=>btn(y,'year('+y+')',y===Y?'on':'')).join('')}</div>`
 const theme=`<button class="square outline" aria-label="Змінити тему" title="Змінити тему" onclick="toggleTheme()">${icon(10)}</button>`
 function toggleTheme(){let dark=document.documentElement.classList.toggle('dark');try{localStorage.setItem('hugsTheme',dark?'1':'0')}catch{}}
 try{if(localStorage.getItem('hugsTheme')==='1')document.documentElement.classList.add('dark')}catch{}
-let Y=2026,cfg,demo=false,st,raw,route=0,T,F,A,M=[],O=[],audit,divs,withheld,proof=new Set(),progressTimer,busy=false,rawFile,alerts=[],ratesOrigin='',lastFocus,labRev=0
-function defaults(){return {taxYear:Y,pitInvestRate:.18,milInvestRate:defaultLevy(Y),pitDivRate:.09,milDivRate:defaultLevy(Y),carryLossUAH:0,treatPILasDividend:true,useForeignTaxCredit:false,f1Mode:{mode:"ALL_4"}}}
+let Y=thisYear,cfg,demo=false,st,raw,route=0,T,F,A,M=[],O=[],audit,divs,withheld,proof=new Set(),progressTimer,busy=false,rawFile,alerts=[],ratesOrigin='',lastFocus,labRev=0
+function defaults(){return {taxYear:Y,pitInvestRate:.18,milInvestRate:defaultLevy(Y),pitInterestRate:.18,pitDivRate:.09,milDivRate:defaultLevy(Y),carryLossUAH:0,treatPILasDividend:true,useForeignTaxCredit:false,f1Mode:{mode:"ALL_4"}}}
 cfg=defaults()
 function toast(t){$('#toast').textContent=t;clearTimeout(progressTimer);progressTimer=setTimeout(()=>$('#toast').textContent='',3800)}
 const showToast=toast
@@ -1727,21 +1937,22 @@ function shut(){$('#overlay').innerHTML='';document.body.style.overflow='';if(la
 document.addEventListener('keydown',e=>{if(e.key==='Escape')shut();if(e.key==='Tab'&&$('.panel')){let a=[...$('.panel').querySelectorAll('button,a,input,textarea,select,summary')];if(e.shiftKey&&document.activeElement===a[0]){e.preventDefault();a[a.length-1].focus()}else if(!e.shiftKey&&document.activeElement===a[a.length-1]){e.preventDefault();a[0].focus()}}})
 function home(){
  clearTimeout(progressTimer);$("#toast").textContent=""
+ files=[];duplicate=0;
  shut();labRev++;st=null;state.statement=null;state.f1=null;state.taxSummary=null;state.fifo=null;T=F=raw=rawFile=divs=withheld=audit=null;M=[];O=[];fxClear();proof.clear();demo=false;cfg=defaults();ratesOrigin='';busy=false
  app.innerHTML=`<header class="between">${logo}<div class="flex"><small class="tagline">Податки інвестора · Україна</small>${theme}</div></header>
  <main class="home enter"><div><span class="pill">Interactive Brokers &nbsp; / &nbsp; Україна</span><h1>Розрахуйте податки<br><span class="good">з інвестицій</span></h1><p>Завантажте звіт IBKR. Отримайте суму до сплати, розбір кожної угоди та дані для декларації.</p>${art}</div>
  <section class="box upload"><div class="between yearline"><b>Податковий рік</b>${years()}</div>
- <div class="drop center" id="drop" onclick="$('#csv').click()"><div class="disc">${icon(9,28)}</div><h2>Звіт Interactive Brokers</h2><div class="mut mt">Перетягніть CSV або виберіть файл із пристрою</div><button class="primary">Обрати CSV-файл</button><small class="block">Activity Statement · English · CSV</small></div>
+ <div class="drop center" id="drop" onclick="$('#csv').click()"><div class="disc">${icon(9,28)}</div><h2>Звіт Interactive Brokers</h2><div class="mut mt">Оберіть один або кілька CSV одного рахунку, включно з попередніми роками</div><button class="primary">Обрати CSV-файли</button><small class="block">Activity Statement · English · CSV</small></div>
  ${btn('Спробувати на прикладі','sample()','full soft',12)}
  <div class="center mt">${btn('Вставити CSV','pasteCSV()','link mini')} ${btn('Як отримати звіт в IBKR?','guide()','link mini')}</div>
- <div class="flex mt">${icon(11)}<small>Звіт залишається на пристрої. До НБУ надсилаються лише валюти й дати.</small></div></section></main>
- <footer class="between wrap"><span>HUGS Tax &nbsp; · &nbsp; Ядро 2026.2</span><span>Розрахунок для фізичних осіб — резидентів України</span></footer>`
- const d=$('#drop');d.ondragover=e=>{e.preventDefault();d.classList.add('drag')};d.ondragleave=()=>d.classList.remove('drag');d.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)loadFile(e.dataTransfer.files[0])};scrollTo(0,0)
+ <div class="flex mt">${icon(11)}<small>Звіти залишаються на пристрої. Браузер зберігає курси НБУ. До НБУ надсилаються лише валюти й дати.</small></div></section></main>
+ <footer class="between wrap"><span>HUGS Tax &nbsp; · &nbsp; Ядро 2027.1</span><span>Розрахунок для фізичних осіб — резидентів України</span></footer>`
+ const d=$('#drop');d.ondragover=e=>{e.preventDefault();d.classList.add('drag')};d.ondragleave=()=>d.classList.remove('drag');d.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)upload([...e.dataTransfer.files])};scrollTo(0,0)
 }
-function guide(){pop('Як підготувати звіт',`<div class="flow"><div><b>1. Увійдіть у Client Portal</b>Знайдіть Statements у розділі Performance & Reports.</div><div><b>2. Оберіть Activity Statement</b>Формат CSV, мова English. Потрібні повні секції Trades з колонкою Code, Dividends, Withholding Tax та Open Positions.</div><div><b>3. Включіть історію лотів</b>Почніть з дати придбання найстарішого активу, закритого у звітному році. Не дублюйте періоди. Кінець періоду — 31.12.${Y} або остання доступна дата.</div><div><b>4. Завантажте файл без змін</b>Не пересохраняйте CSV у Excel. Якщо бракує історії, звірте записи з підтвердженнями брокера.</div></div>${btn('Обрати CSV',"shut();$('#csv').click()","primary full",9)}`.replace('Не пересохраняйте','Не перезберігайте'))}
+function guide(){pop('Як підготувати звіт',`<div class="flow"><div><b>1. Увійдіть у Client Portal</b>Знайдіть Statements у розділі Performance & Reports.</div><div><b>2. Оберіть Activity Statement</b>Формат CSV, мова English. Потрібні повні секції Trades з колонкою Code, Dividends, Withholding Tax Interest, Bond Maturity та Open Positions.</div><div><b>3. Включіть історію лотів</b>Почніть з дати придбання найстарішого активу, закритого у звітному році. Оберіть усі роки разом. Для шорту потрібен код O. Якщо немає ID, порівнюються реквізити виконань. Кінець періоду — 31.12.${Y} або остання доступна дата.</div><div><b>4. Завантажте файл без змін</b>Не пересохраняйте CSV у Excel. Якщо бракує історії, звірте записи з підтвердженнями брокера.</div></div>${btn('Обрати CSV',"shut();$('#csv').click()","primary full",9)}`.replace('Не пересохраняйте','Не перезберігайте'))}
 function year(y){if(busy||y===Y)return;Y=y;cfg=defaults();if(!st)return home();if(demo)return sample();run(true)}
-$('#csv').onchange=e=>{let f=e.target.files[0];e.target.value='';if(f)loadFile(f)}
-async function loadFile(f){if(busy)return;home();busy=true;try{rawFile=f.name;raw=parseCSV(await f.text());parseReport();await run(true)}catch(e){home();pop('Перевірте файл',note(E(e.message))+btn('Як підготувати CSV','guide()','link'))}finally{busy=false}}
+for(const id of ['csv','extra'])$('#'+id).onchange=e=>{const list=[...e.target.files];e.target.value='';upload(list,id==='extra')}
+function loadFile(f){return upload([f])}
 function parseReport(){st=parseFlexReport(raw,rawFile);if(!st.trades.length&&!st.cashIncomes.length&&!st.withholdings.length&&!st.positions.length)throw Error('Немає записів. Потрібен англомовний багатосекційний CSV із рядками Header та Data.');if([...st.cashIncomes,...st.withholdings].some(x=>!isIsoDate(x.date)||!/^[A-Z]{3}$/.test(x.currency)))throw Error("Перевірте дати виплат у CSV.");state.statement=st;state.assetIndex=buildAssetIndex(st)}
 function sample(){
  home();demo=true;let prev=Y-1,exp='20MAR'+String(Y).slice(-2)
@@ -1778,7 +1989,7 @@ async function getOfficial(rep,refresh=false){
       const v=Number(it.rate_per_unit??(Number(it.rate)/Number(it.units??1)))
       if(Number.isFinite(v)&&v>0&&(refresh||!fxRateSync(c,d)))map[d]=v
     }
-    if(!job.stop&&Object.keys(map).length){
+    if(!job.stop&&Object.keys(map).length){saveOfficial(c,map);
       loadFxFromBundle({currencies:{[c]:map}});for(const d in map)received.add(c+" @ "+d)
       ratesOrigin=[...new Set([ratesOrigin,'НБУ'].filter(Boolean))].join(' + ')
     }
@@ -1821,18 +2032,20 @@ async function getOfficial(rep,refresh=false){
  if(left)fxError=(job.stop?'Запит зупинено':future?'Є майбутні дати. Перевірте звіт або дочекайтеся публікації курсу':job.error||'НБУ не повернув усі дати')+'. Бракує курсів: '+left+'. Спробуйте ще раз або заповніть лише пропуски. Отримані курси збережено в цій вкладці.'
  nbuJob=null
 }
-function pasteCSV(){
- pop('Вставити звіт IBKR','<p>Скопіюйте вміст CSV разом із рядками Header і Data. Обробка відбувається на пристрої.</p><textarea id="reportText" aria-label="Текст CSV" spellcheck="false" autocorrect="off" style="min-height:180px"></textarea>'+btn('Розрахувати','fromText()','primary full mt'))
+function pasteCSV(append=false){
+ pop('Вставити звіт IBKR','<p>Скопіюйте вміст CSV разом із рядками Header і Data. Обробка відбувається на пристрої.</p><textarea id="reportText" aria-label="Текст CSV" spellcheck="false" autocorrect="off" style="min-height:180px"></textarea>'+btn('Розрахувати','fromText('+append+')','primary full mt'))
 }
-function fromText(){
+function fromText(append){
  const t=$('#reportText').value
  if(!t.trim())return toast('Вставте текст CSV.')
- loadFile(new File([t],'IBKR.csv',{type:'text/csv'}))
+ upload([new File([t],'IBKR.csv',{type:'text/csv'})],append)
 }
 
 let fatal='',fxError=''
 async function run(auto=false){
  clearTimeout(progressTimer);$("#toast").textContent=""
+ if(busy&&nbuJob)return
+ selectSnapshot()
  shut();busy=true;T=F=state.taxSummary=state.f1=state.fifo=null;proof.clear();M=[];O=[];fatal=fxError='';audit=verifyOptions(st,Y);labRev++
  const names=['Розпізнавання звіту','Історія угод','Курси валют','Зіставлення FIFO','Перевірка опціонів','Податки та декларація']
  app.innerHTML=`<header>${logo}</header><main class="box progress"><h2>Розрахунок за ${Y} рік</h2><div class="bar mt"><i id="load" style="width:0%"></i></div><div aria-live="polite">${names.map((n,i)=>row(n,`<span id="p${i}">—</span>`)).join('')}</div><div id="status" class="mut"></div></main>`;scrollTo(0,0)
@@ -1840,6 +2053,7 @@ async function run(auto=false){
  try{
  await step(0,st.trades.length+' угод')
  if(st.meta.periodStart>Y+'-12-31'||st.meta.periodEnd&&st.meta.periodEnd<Y+'-01-01')throw Error('Обраний рік поза періодом звіту. Змініть рік або файл.')
+ checkLots(st.trades.filter(inPeriod));if(audit.errors.length)throw Error(audit.errors.join('\n'));cachedRates()
  await step(1,st.warnings.some(x=>x.code!=='META_FROM_FILENAME')?'Перевірити':'FIFO')
  let rep=coverage()
  if(auto==='refresh'&&!demo){
@@ -1867,23 +2081,23 @@ function chooseYear(){pop('Податковий рік',years()+note('Зміна
 function go(n){
  if(busy)return;shut();route=n;labRev++
  const blocked=!T&&![1,3,4,7].includes(n)
- app.innerHTML=`<aside>${logo}<nav>${labels.slice(0,8).map((_,i)=>nav(i)).join('')}</nav><div class="end">${btn('Новий звіт','home()','outline full',9)}<p class="mut center">Ядро 2026.2 · FIFO</p></div></aside>
+ app.innerHTML=`<aside>${logo}<nav>${labels.slice(0,8).map((_,i)=>nav(i)).join('')}</nav><div class="end">${btn('Новий звіт','home()','outline full',9)}<p class="mut center">Ядро 2027.1 · FIFO</p></div></aside>
  <div class="work"><main class="page"><div class="between"><div class="mobile">${logo}</div><div class="desktop">${years()}</div><div class="flex">${demo?'<span class="pill amber">Демо</span>':''}<button class="mobile mini outline" onclick="chooseYear()">${Y} ▾</button><span class="mut desktop">${E(rawFile.slice(0,50))}</span>${theme}</div></div>
  <div class="heading between wrap"><h1>${labels[n]}</h1>${T?btn('Експорт','exportsMenu()','outline mini',15):''}</div>
- <div id="content" class="enter"></div><p class="mut mt">${demo?'Навчальний приклад. Усі угоди та курси умовні. ':''}Попередній розрахунок на підставі одного звіту. Перевірте інші доходи та підтвердні документи.</p></main></div>
+ ${historyBox()}${st.warnings.some(w=>w.code==='GAP')?note('Між звітами є пропуски. Перевірте історію перед поданням.'):''}${Y>=2027?note('Прогнозні ставки на '+Y+' рік. Перевірте їх у налаштуваннях перед використанням.'):''}<div id="content"  class="enter"></div><p class="mut mt">${demo?'Навчальний приклад. Усі угоди та курси умовні. ':''}Попередній розрахунок на підставі даних IBKR. Перевірте інші доходи та підтвердні документи.</p></main></div>
  <div class="bottom">${[0,1,5,8].map(nav).join('')}</div>`
- $('#content').innerHTML=blocked?box('<h2>Розрахунок призупинено</h2>'+note(E(fatal||coverage().missingText))+`<div class="tags mt">${fatal?btn('Інший звіт','home()','primary')+btn('Змінити рік','chooseYear()')+btn('Відкрити угоди','go(1)'):btn('Додати курси','go(4)','primary')}</div>`):[overview,operations,options,dividends,fxView,lab,declaration,settings][n]()
+ $('#content').innerHTML=blocked?box('<h2>Розрахунок призупинено</h2>'+note(E(fatal||coverage().missingText))+`<div class="tags mt">${fatal?btn('Додати історію',"$('#extra').click()",'primary')+btn('Додати з буфера','pasteCSV(true)')+btn('Інший звіт','home()','primary')+btn('Змінити рік','chooseYear()')+btn('Відкрити угоди','go(1)'):btn('Додати курси','go(4)','primary')}</div>`):[overview,operations,options,dividends,fxView,lab,declaration,settings][n]()
  if(!blocked){if(n===1)listTrades();if(n===2)listOptions();if(n===5)initLab();if(n===4)rateList()}
  scrollTo(0,0)
 }
-function exportsMenu(){pop('Завантажити розрахунок',`<p>${Y} · ${demo?'Демонстраційні дані':E(rawFile)}</p><div class="gap">${btn('Excel · 5 аркушів','exportXlsx(st,F,T,cfg)','primary',15)+btn('CSV · Ф1 та операції','exportCsvF1AndOps(F)')+btn('Друк Ф1 або PDF','exportPrintableF1(F)')+btn('Курси · JSON','saveFX()')+btn('Деталі розрахунку · JSON','debugFile()')}</div>`)}
+function exportsMenu(){pop('Завантажити розрахунок',`<p>${Y} · ${demo?'Демонстраційні дані':E(rawFile)}</p><div class="gap">${btn('Excel · 7+ аркушів','exportXlsx(st,F,T,cfg)','primary',15)+btn('CSV · Ф1 та операції','exportCsvF1AndOps(F)')+btn('Друк Ф1 або PDF','exportPrintableF1(F)')+btn('Курси · JSON','saveFX()')+btn('Деталі розрахунку · JSON','debugFile()')}</div>`)}
 function debugFile(){downloadBlob('HUGS_'+Y+'.json','application/json',JSON.stringify({cfg,st,F,T,audit,matches:M},null,2))}
 function checks(){
- const p=st.meta,missing=st.warnings.filter(w=>w.code!=='META_FROM_FILENAME'),unk=st.cashIncomes.filter(inYear).filter(x=>!divs.items.includes(x))
- const count=raw.filter(r=>r[0]==='Trades'&&r[1]==='Data'&&r.length>4).length-st.trades.length
- const other=st.trades.filter(t=>!(/^(Stocks?|Equity and Index Options|Options?|Stock Options)$/i.test(t.asset.assetCategory)))
- const full=p.periodStart&&p.periodStart<=Y+'-01-01'&&p.periodEnd>=Y+'-12-31'
- return [['Курси НБУ',false,4,'Усі потрібні дати заповнено. Джерело: '+ratesOrigin+'. Перевірте курси за датами.'],['Період звіту',!full,1,full?'Звіт охоплює рік.':'Перевірте дати. За межами файлу могли бути інші угоди. Для повного результату завантажте повний звіт.'],['Історія FIFO',!!missing.length,1,missing.length?missing.slice(0,8).map(w=>w.message).join('\n')+'\nБез початкових покупок результат може бути занижений або завищений. Додайте історію.':'Попереджень парсера немає. Зіставте залишки лотів із брокером.'],['Опціони',false,2,'Перевірено подій Ex, A, Ep: '+audit.notes.length+'. Звірте нестандартні контракти вручну.'],['Дивіденди й утримання',!!unk.length||!!T.dividends.withholdingDivUAH||st.cashIncomes.some(x=>inYear(x)&&x.kind==='PIL_DIVIDEND'),3,'Поза розрахунком виплат: '+unk.length+'. Перевірте тип виплати та документи для заліку. Залік зменшує лише ПДФО.'],['Розпізнавання Trades',count>0||other.length>0,1,'Пропущено рядків Trades: '+Math.max(0,count)+'. Нестандартні категорії: '+other.length+'. Ядро розраховане на акції, ETF та біржові опціони. Інші секції, зокрема проценти, не входять у підсумок. Звірте з оригіналом.']]
+ const p=st.meta,missing=st.warnings.filter(w=>w.code!=='META_FROM_FILENAME'),unk=st.cashIncomes.filter(inYear).filter(x=>!divs.items.includes(x)&&!['INTEREST','COUPON'].includes(x.kind))
+ const count=files.reduce((a,f)=>a+(f.s.skipped||0),0)
+ const other=st.trades.filter(t=>!(/^(Stocks?|Equity and Index Options|Options?|Stock Options|Bonds?|Treasury Bills?|T-Bills?)$/i.test(t.asset.assetCategory)))
+ const full=!st.warnings.some(w=>w.code==='GAP')&&p.periodStart&&p.periodStart<=Y+'-01-01'&&p.periodEnd>=Y+'-12-31'
+ return [['Курси НБУ',false,4,'Усі потрібні дати заповнено. Джерело: '+ratesOrigin+'. Перевірте курси за датами.'],['Період звіту',!full,1,full?'Звіт охоплює рік.':'Перевірте дати. За межами файлу могли бути інші угоди. Для повного результату завантажте повний звіт.'],['Історія FIFO',!!missing.length,1,missing.length?missing.slice(0,8).map(w=>w.message).join('\n')+'\nБез початкових покупок результат може бути занижений або завищений. Додайте історію.':'Попереджень парсера немає. Зіставте залишки лотів із брокером.'],['Опціони',false,2,'Перевірено подій Ex, A, Ep: '+audit.notes.length+'. Звірте нестандартні контракти вручну.'],['Дивіденди й утримання',!!unk.length||!!T.dividends.withholdingDivUAH||st.cashIncomes.some(x=>inYear(x)&&x.kind==='PIL_DIVIDEND'),3,'Поза розрахунком виплат: '+unk.length+'. Перевірте тип виплати та документи для заліку. Залік зменшує лише ПДФО.'],['Розпізнавання Trades',count>0||other.length>0,1,'Пропущено рядків Trades: '+Math.max(0,count)+'. Нестандартні категорії: '+other.length+'. Ядро розраховане на акції, ETF, іноземні облігації та біржові опціони. Валютні конверсії Forex виключено. Звірте всі пропущені рядки. Звірте з оригіналом.']]
 }
 function checkInfo(i){const [title,w,r,msg]=A[i];pop(title,note(E(msg),w?'amber':'soft')+btn('Відкрити розділ','go('+r+')','primary mt',12))}
 function portfolio(){
@@ -1901,26 +2115,26 @@ function parts(m){
  const a=m.from.netCash*m.qtyAbs/Math.abs(m.from.quantity),b=m.to.netCash*m.qtyAbs/Math.abs(m.to.quantity)
  const price=(a+b)*(r1||r2||0);return {a,b,price,fx:m.pnlUAH-price,r1,r2,c}
 }
-function groups(){return [M.filter(x=>x.pnlUAH>=0&&x.assetKey.startsWith('STK|')),M.filter(x=>x.pnlUAH>=0&&x.assetKey.startsWith('OPT|')),M.filter(x=>x.pnlUAH<0)]}
+function groups(){return [M.filter(x=>x.pnlUAH>=0&&!x.assetKey.startsWith('OPT|')),M.filter(x=>x.pnlUAH>=0&&x.assetKey.startsWith('OPT|')),M.filter(x=>x.pnlUAH<0)]}
 function waterfall(){
  const v=groups().map(g=>sum(g,x=>x.pnlUAH));v.push(-F.totals.carryLossUAH,F.totals.netResultUAH)
  let cur=0;const pairs=v.map((x,i)=>{let a=i===4?0:cur;cur=a+x;return [a,cur]}),min=Math.min(0,...pairs.flat()),max=Math.max(1,...pairs.flat()),w=max-min
- return pairs.map(([a,b],i)=>`<button class="wf" onclick="${i<3?'openGroup('+i+')':i===3?'go(7)':'why()'}"><div>${['Акції й ETF','Опціони','Збиткові угоди','Минулі збитки','Результат'][i]}</div><span><i style="background:${i===4?'#5596bf':b<a?'var(--neg)':'var(--plus)'};left:${(Math.min(a,b)-min)/w*100}%;width:${Math.abs(b-a)/w*100}%"></i></span><b>${num(v[i])}</b></button>`).join('')
+ return pairs.map(([a,b],i)=>`<button class="wf" onclick="${i<3?'openGroup('+i+')':i===3?'go(7)':'why()'}"><div>${['Акції, ETF, борг','Опціони','Збиткові угоди','Минулі збитки','Результат'][i]}</div><span><i style="background:${i===4?'#5596bf':b<a?'var(--neg)':'var(--plus)'};left:${(Math.min(a,b)-min)/w*100}%;width:${Math.abs(b-a)/w*100}%"></i></span><b>${num(v[i])}</b></button>`).join('')
 }
 function overview(){
  const t=T.totals,d=T.dividends,p=sum(M,x=>parts(x).price),fx=F.totals.totalResultUAH-round2(p),net=F.totals.totalResultUAH
  const loss=sum(O,x=>Math.max(0,-x.pnl)),base=T.invest.netProfitUAH,delta=Math.max(0,base-loss),save=T.invest.pitUAH+T.invest.milUAH-round2(delta*cfg.pitInvestRate)-round2(delta*cfg.milInvestRate)
  return `<section class="box hero">${art}<div><span class="mut">До сплати в Україні за ${Y} рік</span><br><button class="amount" onclick="why()">${money(t.totalUAH)}</button><div class="tags">${btn('Завантажити розрахунок','exportsMenu()','light',15)+btn('До декларації','go(6)','light',12)}</div><div class="three metrics">${[['ПДФО',t.pitUAH],['Військовий збір',t.milUAH],['Залік податку',d.creditUAH]].map(([l,v])=>`<button onclick="why()"><small>${l} ›</small><b>${money(v)}</b></button>`).join('')}</div></div></section>
  <div class="between wrap mt">${btn('Чому саме стільки?','why()','soft',17)}${btn('До перевірки: '+A.filter(x=>x[1]).length,"$('#checks').scrollIntoView()",'mini '+(A.some(x=>x[1])?'amber':'soft'))}</div>
- <div class="split mt">${box(`<h2>Фінансовий результат</h2><p class="mut">Гривні · натисніть на рядок для деталізації</p>${waterfall()}${item('Дивіденди окремо',money(d.dividendsUAH),'go(3)')}<small>Перші два рядки містять лише прибуткові угоди. Підсумок враховує округлення за активами.</small>`)}
+ <div class="split mt">${box(`<h2>Фінансовий результат</h2><p class="mut">Гривні · натисніть на рядок для деталізації</p>${waterfall()}${item('Проценти та купони',money(T.interest.total),'go(3)')}${item('Дивіденди окремо',money(d.dividendsUAH),'go(3)')}<small>Перші два рядки містять лише прибуткові угоди. Підсумок враховує округлення за активами.</small>`)}
  ${box(`<h2>Вплив курсу</h2><p class="mut">До перенесення збитків</p><div class="big">${money(net)}</div><div class="seg mt"><i style="width:${100*Math.abs(p)/(Math.abs(p)+Math.abs(fx)||1)}%"></i><i style="flex:1"></i></div>${item('Зміна ціни з комісіями',num(p),'openGroup(3)')+item('Зміна курсу',num(fx),'openGroup(3)')}<small>Довжина сегментів за модулем. ${net&&fx*net>0&&Math.abs(fx)<=Math.abs(net)?'Валютна частка результату — '+num(100*fx/net,1)+'%.':''}</small><div>${btn('Як розраховано','fxExplain()','link mini')}</div>`)}</div>
  <div class="split mt" id="checks">${box('<h2>Контроль розрахунку</h2>'+A.map(([a,w],i)=>item(a,w?'Перевірити':'Без зауважень','checkInfo('+i+')',w?'warn':'good')).join(''))}
  ${box(`<h2>Оптимізація</h2><p>Можливе зменшення податку за ${Y} рік</p><div class="big good">${O.some(x=>x.pnl!=null)?money(save):'Немає оцінки'}</div><p>За умови продажу збиткових позицій із відомою ціною та курсом на дату звіту. Без додаткових комісій.</p>${btn('Порівняти сценарії','go(5)','primary full',12)}<p class="mut">Ефект може бути тимчасовим. Перевірте ризик зміни позиції.</p>`)}</div>`
 }
-function why(){let i=T.invest,d=T.dividends;pop('Чому саме стільки?',`<div class="big good">${money(T.totals.totalUAH)}</div><p>Річний розрахунок · ${Y}</p>${item('Доходи за FIFO',num(i.incomeUAH),'openGroup(3)')+item('Витрати за FIFO',num(i.costUAH),'openGroup(3)')+row('Результат',num(i.resultUAH))+item('Збиток минулих років',num(i.carryLossUAH),'go(7)')+row('Оподатковуваний прибуток',num(i.netProfitUAH))+row('ПДФО × '+pct(cfg.pitInvestRate),num(i.pitUAH))+row('Військовий збір × '+pct(cfg.milInvestRate),num(i.milUAH))+item('Дивіденди брутто',num(d.dividendsUAH),'go(3)')+row('ПДФО × '+pct(cfg.pitDivRate),num(d.pitGrossUAH))+item('Залік у межах ПДФО',num(d.creditUAH),'go(3)')+row('Військовий збір × '+pct(cfg.milDivRate),num(d.milUAH))+row('ПДФО + військовий збір',num(T.totals.pitUAH)+' + '+num(T.totals.milUAH))}${btn('Ставки й припущення','go(7)','link')}</div>`)}
+function why(){let i=T.invest,d=T.dividends;pop('Чому саме стільки?',`<div class="big good">${money(T.totals.totalUAH)}</div><p>Річний розрахунок · ${Y}</p>${item('Доходи за FIFO',num(i.incomeUAH),'openGroup(3)')+item('Витрати за FIFO',num(i.costUAH),'openGroup(3)')+row('Результат',num(i.resultUAH))+item('Збиток минулих років',num(i.carryLossUAH),'go(7)')+row('Оподатковуваний прибуток',num(i.netProfitUAH))+row('ПДФО × '+pct(cfg.pitInvestRate),num(i.pitUAH))+row('Військовий збір × '+pct(cfg.milInvestRate),num(i.milUAH))+item('Дивіденди брутто',num(d.dividendsUAH),'go(3)')+row('ПДФО × '+pct(cfg.pitDivRate),num(d.pitGrossUAH))+item('Залік у межах ПДФО',num(d.creditUAH),'go(3)')+row('Військовий збір × '+pct(cfg.milDivRate),num(d.milUAH))+item('Проценти та купони',money(T.interest.total),'go(3)')+row('ПДФО та ВЗ з процентів',money(T.interest.pit+T.interest.mil))+row('ПДФО + військовий збір',num(T.totals.pitUAH)+' + '+num(T.totals.milUAH))}${btn('Ставки й припущення','go(7)','link')}</div>`)}
 function fxExplain(){pop('Валютна переоцінка',`<p>Для кожної пари FIFO результат у валюті з комісіями множимо на курс відкриття. Валютний ефект дорівнює різниці між гривневим результатом і цим добутком. Якщо при відкритті немає грошового потоку й курсу, використовуємо курс закриття.</p><p>Це аналітичний розподіл. У Ф1 кожен грошовий потік враховано за курсом його дати. Різниця округлення входить до валютної частини.</p>${btn('Перевірити угоди','openGroup(3)','primary')}`)}
 
-function source(x){const n=+x.id.split(':').pop();return `<details><summary>Запис CSV №${n}</summary><pre>${E(toCsv([raw[n-1]]))}</pre></details>`}
+function source(x){const n=+x.id.split(':').pop();return `<details><summary>${E(x.file||rawFile)} · CSV №${n}</summary><pre>${E(toCsv([x.origin||raw[n-1]]))}</pre></details>`}
 function leg(t,q,amount){
  const c=t.asset.currency,r=fxRateSync(c,t.tradeDate),ratio=q/Math.abs(t.quantity)
  return `<div class="mutedBox mt"><b>${t.tradeDate} · ${t.quantity>0?'Купівля':'Продаж'} ${E(t.asset.symbolRaw)}</b>${row('Кількість у звіті',t.quantity)+row('Сума '+E(c),num(t.proceeds))+row('Комісія',num(t.commission))+row('Частка FIFO',q+' / '+Math.abs(t.quantity))+row('Курс',r||'—')}<b>${num(t.netCash*ratio,4)} × ${r||'—'} = ${money(amount)}</b>${source(t)}</div>`
@@ -1932,7 +2146,7 @@ const matchBtn=m=>item(E(m.from.asset.symbolRaw)+`<small>${m.openDate} → ${m.c
 let group=3
 function openGroup(i){go(1);$('#filter').value=i;listTrades()}
 const search=(fn,holder='Тикер або дата')=>`<input type="search" id="search" aria-label="Пошук" oninput="${fn}()" placeholder="${holder}">`
-function operations(){return box(`<div class="two">${search('listTrades')}<select id="filter" aria-label="Вид операцій" onchange="listTrades()"><option value="4">Усі угоди · ${st.trades.length}</option><option value="3">Закриті пари FIFO · ${M.length}</option><option value="0">Прибуткові акції та ETF</option><option value="1">Прибуткові опціони</option><option value="2">Збиткові угоди</option><option value="5">Відкриті лоти</option></select></div><div id="list" class="mt"></div>`)+(F?box(`<details><summary>Додаток Ф1 · ${F.rows.length} активів</summary>${F.rows.map((r,i)=>item(E(r.name)+'<small>Код '+r.assetType+' · '+num(r.incomeUAH)+' − '+num(r.costUAH)+'</small>',money(r.resultUAH),'assetDetails('+i+')')).join('')}</details>`):'')}
+function operations(){return (T?reconBox():'')+box(`<div class="two">${search('listTrades')}<select id="filter" aria-label="Вид операцій" onchange="listTrades()"><option value="4">Усі угоди · ${st.trades.length}</option><option value="3">Закриті пари FIFO · ${M.length}</option><option value="0">Прибуткові акції, ETF і облігації</option><option value="1">Прибуткові опціони</option><option value="2">Збиткові угоди</option><option value="5">Відкриті лоти</option></select></div><div id="list" class="mt"></div>`)+(F?box(`<details><summary>Додаток Ф1 · ${F.rows.length} активів</summary>${F.rows.map((r,i)=>item(E(r.name)+'<small>Код '+r.assetType+' · '+num(r.incomeUAH)+' − '+num(r.costUAH)+'</small>',money(r.resultUAH),'assetDetails('+i+')')).join('')}</details>`):'')}
 function assetDetails(i){let r=F.rows[i];pop('Ф1 · '+r.name,row('Результат',money(r.resultUAH))+M.filter(m=>m.assetKey===r.assetKey).map(matchBtn).join(''))}
 function paged(a,render,fn,start){
  $('#list').innerHTML=`<div class="mut">${a.length?'Показано '+(start+1)+'–'+Math.min(start+40,a.length)+' із '+a.length:'Немає записів'}</div>${a.slice(start,start+40).map(render).join('')}<div class="between mt">${start?btn('Назад',fn+'('+(start-40)+');scrollTo(0,0)'):''}${a.length>start+40?btn('Далі',fn+'('+(start+40)+');scrollTo(0,0)'):''}</div>`
@@ -1964,9 +2178,9 @@ function contract(n){
 }
 function dividends(){
  const d=T?.dividends,items=[...st.cashIncomes,...st.withholdings].filter(inYear).sort((a,b)=>a.date.localeCompare(b.date))
- return (d?`<div class="three">${[['Дивіденди брутто',d.dividendsUAH],['Утримано за кордоном',d.withholdingDivUAH],['До сплати в Україні',d.pitDueUAH+d.milUAH]].map(([l,v])=>btn(l+'<b>'+money(v)+'</b>','why()','box metric')).join('')}</div>`:'')+note('Залік іноземного податку потребує підтвердження. Перевірте право на залік та суму за кожним джерелом. Payment in Lieu потребує окремої класифікації.')+btn('Залік та налаштування','go(7)','link')+box(items.map(x=>{
- const r=fxRateSync(x.currency,x.date),used=divs?.items.includes(x)||withheld?.items.includes(x)
- return `<details><summary>${x.date} · ${st.withholdings.includes(x)?'Утримання / повернення':'Виплата'} · ${num(x.amount)} ${E(x.currency)} ${used?'':'· перевірити'}</summary>${E(x.description)}${row('Курс',r||'—')+row('Потік',r?money(x.amount*r):'—')+source(x)}</details>`}).join('')||'Немає виплат за обраний рік')
+ return (T?interestBlock():'')+(d?`<div class="three">${[['Дивіденди брутто',d.dividendsUAH],['Утримано за кордоном',d.withholdingDivUAH],['До сплати в Україні',d.pitDueUAH+d.milUAH]].map(([l,v])=>btn(l+'<b>'+money(v)+'</b>','why()','box metric')).join('')}</div>`:'')+note('Залік іноземного податку потребує підтвердження. Перевірте право на залік та суму за кожним джерелом. Payment in Lieu потребує окремої класифікації.')+btn('Залік та налаштування','go(7)','link')+box(items.map(x=>{
+ const r=fxRateSync(x.currency,x.date),used=["COUPON","INTEREST"].includes(x.kind)||divs?.items.includes(x)||withheld?.items.includes(x)
+ return `<details><summary>${x.date} · ${st.withholdings.includes(x)?'Утримання / повернення':({COUPON:'Купон',INTEREST:'Проценти',REVIEW:'Списання / НКД'}[x.kind]||'Виплата')} · ${num(x.amount)} ${E(x.currency)} ${used?'':'· перевірити'}</summary>${E(x.description)}${row('Курс',r||'—')+row('Потік',r?money(x.amount*r):'—')+source(x)}</details>`}).join('')||'Немає виплат за обраний рік')
 }
 
 function requestRefresh(){
@@ -1976,7 +2190,7 @@ function fxView(){
  const r=coverage(),n=r.needs,miss=r.missing
  return box(`<div class="between wrap"><h2>Покриття за датами</h2><b>${(r.required||0)-miss.length} / ${r.required||0} · ${r.pct}%</b></div><div class="bar mt"><i style="width:${r.pct}%"></i></div><p>${E(n.currencies.join(', '))} · ${E(n.startIso)} — ${E(n.endIso)}<br>Джерело · ${E(ratesOrigin||'очікуємо дані')}</p>
  <div class="tags">${!demo&&miss.length?btn('Завантажити відсутні курси НБУ','run(true)','primary',12):!demo&&r.required?btn('Оновити з НБУ','requestRefresh()','outline'):''}${btn('Обрати JSON',"$('#fxfile').click()",'outline',9)}${fxStore.maps.size?btn('Зберегти курси','saveFX()','outline',15):''}</div>
- ${fxError?note(E(fxError),miss.length?'amber':'soft'):''}<div class="mt">${n.currencies.map(c=>`<a rel="noreferrer" target="_blank" href="${E(buildNbuRangeUrl(c,n.startIso,n.endIso))}">НБУ · ${E(c)}</a> &nbsp; `).join('')}</div><div id="fxmsg" role="status"></div>`)+
+ ${fxError?note(E(fxError),miss.length?'amber':'soft'):''}<div class="mt">${n.currencies.map(c=>`<a rel="noreferrer" target="_blank" href="${E(buildNbuRangeUrl(c,n.startIso,n.endIso))}">НБУ · ${E(c)}</a> &nbsp; `).join('')}</div>${cacheInfo()}<div id="fxmsg" role="status"></div>`)+
  `<div class="two mt">${box(`<h2>${miss.length?'Заповніть пропуски':'Додати курс'}</h2><p>Гривень за 1 одиницю валюти. Приймаються крапка й кома.</p><div id="manual" class="gap" style="max-height:340px;overflow:auto">${miss.slice(0,30).map(k=>`<label class="between">${E(k)}<input data-gap="${E(k)}" style="width:48%" inputmode="decimal" placeholder="0,0000"></label>`).join('')||`<label>Дата<input id="rd" type="date" value="${E(st.meta.periodEnd||Y+'-12-31')}"></label><label>Валюта<input id="rc" value="USD"></label><label>Курс<input id="rv" inputmode="decimal"></label>`}</div>${miss.length>30?'<small>Перші 30 дат. Збережіть для продовження.</small>':''}${btn('Застосувати','manualFX()','primary mt full')}`)}
  ${box(`<h2>Вставити з Excel або НБУ</h2><p>Скопіюйте JSON за посиланням вище або три колонки без заголовків — дата, валюта, курс.</p><textarea id="paste" aria-label="Курси" placeholder="15.01.${Y} USD 42,1234&#10;16.01.${Y} EUR 45,6789"></textarea><small>Нові значення замінять збіги за валютою та датою. Результат перерахується автоматично.</small>${btn('Застосувати таблицю',"pasteRates($('#paste').value)",'primary mt full')}`)}</div>
  <div class="box mt"><h2>Таблиця курсів</h2><div class="mt">${search('rateList','USD або дата YYYY-MM-DD')}</div><div id="list"></div></div>`
@@ -2002,30 +2216,30 @@ async function editRates(fn,origin){
 }
 $('#fxfile').onchange=e=>{let files=Array.from(e.target.files);e.target.value='';if(files.length)editRates(async()=>{for(let f of files){const b=JSON.parse(await f.text());if(b.demo&&!demo)throw Error('Файл містить умовні курси.');if(Array.isArray(b))loadFxFromNbuArray(b);else loadFxFromBundle(b)}},'Файл JSON')}
 function settings(){
- return `<form onsubmit="saveConfig(event)">${box(`<h2>Ставки за ${Y} рік</h2><p>Задайте ставки у відсотках. Зміни діють до зміни звіту або року.</p><div class="two">${[['pitInvestRate','ПДФО · інвестприбуток'],['milInvestRate','Військовий збір · інвестприбуток'],['pitDivRate','ПДФО · іноземні дивіденди'],['milDivRate','Військовий збір · дивіденди']].map(([k,l])=>`<label>${l}, %<input required type="number" min="0" max="100" step="0.01" name="${k}" value="${round2(cfg[k]*100)}"></label>`).join('')}</div>
+ return `<form onsubmit="saveConfig(event)">${box(`<h2>Ставки за ${Y} рік</h2><p>Задайте ставки у відсотках. Зміни діють до зміни звіту або року.</p><div class="two">${[['pitInterestRate','ПДФО · проценти й купони'],['pitInvestRate','ПДФО · інвестприбуток'],['milInvestRate','Військовий збір · інвестприбуток'],['pitDivRate','ПДФО · іноземні дивіденди'],['milDivRate','Військовий збір · дивіденди й проценти']].map(([k,l])=>`<label>${l}, %<input required type="number" min="0" max="100" step="0.01" name="${k}" value="${round2(cfg[k]*100)}"></label>`).join('')}</div>
  <label class="mt">Перенесений інвестиційний збиток, грн<input required name="loss" type="number" step=".01" min="0" value="${cfg.carryLossUAH}"></label>
  <label class="mt"><input type="checkbox" name="credit" ${cfg.useForeignTaxCredit?'checked':''}>Врахувати підтверджений іноземний податок</label>
  <small>Лише в межах ПДФО за дивідендами. Без розподілу за країнами. Документи та застосування договору перевірте окремо.</small>
  <label class="mt"><input type="checkbox" name="pil" ${cfg.treatPILasDividend?'checked':''}>Включити Payment in Lieu до дивідендів</label>
  <details class="mt"><summary>Коди активів Ф1</summary><p>Типово 4. Винятки у форматі JSON, наприклад {"STK|USD|AAPL":4}.</p><textarea name="map">${E(JSON.stringify(cfg.f1Mode.map||{}))}</textarea></details>
  <button class="primary mt">Застосувати та перерахувати</button>`)}</form>
- ${note('FIFO зіставляє закриття з найстарішими відкритими лотами. Валютні потоки перераховуються окремо за датою угоди. Модель призначена для стандартних біржових опціонів, акцій та ETF. Доходи інших рахунків і проценти не включені.','soft')}
+ ${note('FIFO зіставляє закриття з найстарішими відкритими лотами. Валютні потоки перераховуються окремо за датою угоди. Модель призначена для стандартних біржових опціонів, акцій, ETF та іноземних облігацій. Враховані лише виплати з імпортованих розділів. Для кожного рахунку використовуйте окремий розрахунок.','soft')}
  <p><a href="https://tax.gov.ua/nk/rozdil-iv--podatok-na-dohodi-fizichnih-o/" target="_blank" rel="noreferrer">ПКУ · стаття 170</a> &nbsp; <a href="https://www.ibkrguides.com/reportingreference/reportguide/codestradeconfirm.htm" target="_blank" rel="noreferrer">Коди IBKR</a></p>`
 }
 function saveConfig(e){
  e.preventDefault();try{let data=new FormData(e.target),map=JSON.parse(data.get('map')||'{}')
  if(!map||typeof map!=='object'||Array.isArray(map)||Object.values(map).some(v=>![1,2,3,4].includes(v)))throw Error('Перевірте коди Ф1.')
  let next={...cfg,carryLossUAH:+data.get('loss'),treatPILasDividend:data.has('pil'),useForeignTaxCredit:data.has('credit'),f1Mode:Object.keys(map).length?{mode:'MANUAL',map}:{mode:'ALL_4'}}
- for(let k of ['pitInvestRate','milInvestRate','pitDivRate','milDivRate'])next[k]=+data.get(k)/100
+ for(let k of ['pitInterestRate','pitInvestRate','milInvestRate','pitDivRate','milDivRate'])next[k]=+data.get(k)/100
  cfg=next;run(false)}catch(e){toast(e.message)}
 }
 function fields(){
  let d=computeDeclarationNumbers(st,F,T,cfg)
- return [['Ф1 · 3.1 · Прибуток',F.totals.netProfitUAH],['Ф1 · 3.2 · Збиток',F.totals.netLossUAH],['10.8 · гр. 3 · Інвестиційний прибуток',d.row108_income],['10.8 · гр. 6 · ПДФО',d.investPIT],['10.8 · гр. 7 · Військовий збір',d.investMIL],['10.10 · гр. 3 · Дивіденди',d.row1010_income],['10.10 · гр. 6 · ПДФО до заліку',d.row1010_pit_gross],['10.10 · гр. 7 · Військовий збір',d.row1010_mil],['13 · ПДФО до заліку',d.row13],['18 · Іноземний податок до заліку',d.row18],['20.1 · ПДФО до сплати',d.row201],['21.1 · Військовий збір до сплати',d.row211]]
+ return [['Ф1 · 3.1 · Прибуток',F.totals.netProfitUAH],['Ф1 · 3.2 · Збиток',F.totals.netLossUAH],['10.8 · гр. 3 · Інвестиційний прибуток',d.row108_income],['10.8 · гр. 6 · ПДФО',d.investPIT],['10.8 · гр. 7 · Військовий збір',d.investMIL],['10.10 · гр. 3 · Дивіденди та проценти',d.row1010_income],['10.10 · гр. 6 · ПДФО до заліку',d.row1010_pit_gross],['10.10 · гр. 7 · Військовий збір',d.row1010_mil],['13 · ПДФО до заліку',d.row13],['18 · Іноземний податок до заліку',d.row18],['20.1 · ПДФО до сплати',d.row201],['21.1 · Військовий збір до сплати',d.row211]]
 }
 function declaration(){return box(`<div class="between wrap"><h2>Декларація за ${Y} рік</h2><b id="count">Скопійовано ${proof.size} із 12</b></div><div class="bar mt"><i id="copied" style="width:${100*proof.size/12}%"></i></div>
- ${note('Орієнтири для звірки за даними IBKR. Нумерацію форми '+(Y+1)+' року перевірте перед поданням. Розподіліть доходи за країнами й додайте інші джерела. Позначка означає лише копіювання.')}
- <p><a target="_blank" rel="noreferrer" href="https://tax.gov.ua/fizichnim-osobam/podannya-deklaratsii-pro-/forma-deklaratsii/">Актуальна форма ДПС</a></p>
+ ${note('Орієнтири за формою ДПС №859. Рядок 10.10 об’єднує дивіденди, купони й проценти за даними IBKR. Не дублюйте прибуток Ф1. Нумерацію форми '+(Y+1)+' року перевірте перед поданням. Розподіліть доходи за країнами й додайте інші джерела. Позначка означає лише копіювання.')}
+ <p><a target="_blank" rel="noreferrer" href="https://tax.gov.ua/fizichnim-osobam/podannya-deklaratsii-pro-/forma-deklaratsii/">Актуальна форма ДПС</a> · <a href="https://tax.gov.ua/data/files/272511.pdf" target="_blank" rel="noreferrer">Зразок ДПС</a></p>
  ${fields().map(([k,v],i)=>`<div class="between wrap row"><button class="mini" style="text-align:left" onclick="why()">${k} ›</button><div class="flex"><b>${num(v)}</b><button class="square ${proof.has(i)?'soft':'outline'}" id="copy${i}" aria-label="Копіювати ${k}" onclick="copyField(${i})">${icon(proof.has(i)?13:18)}</button></div></div>`).join('')}
  ${btn('Завантажити розрахунок','exportsMenu()','primary mt',15)}`)}
 async function copyField(i){
@@ -2045,7 +2259,7 @@ function initLab(){
  const x=O[+$('#pos').value],price=round2(x?.price||0),base=price||100,qty=x?.qty||100,ccy=x?.ccy||'USD',last=fxLatestRate(ccy),date=x?.date?.startsWith(Y+'-')?x.date:Y+'-12-31',fx=fxRateSync(ccy,date)||last.rate||''
  $('#params').innerHTML=`<div class="two mt">${x?`<label>Продати акцій · доступно ${qty}<input id="qty" type="number" min="0" max="${qty}" step="any" value="${qty}" oninput="recalc()"></label><label>Ціна продажу, ${E(ccy)}<input id="sell" type="number" min="0" step="any" value="${price||''}" placeholder="Введіть ціну" oninput="recalc()"></label>`:`<label>Базова акція<input id="sym" placeholder="Тикер" oninput="recalc()"></label><label>Валюта<input id="ccy" maxlength="3" value="USD" oninput="recalc()"></label>`}
  <label>Дата відкриття сценарію<input id="start" type="date" value="${date}" min="${Y}-01-01" max="${Y}-12-31" onchange="changeStart()"></label>
- <label>Дата завершення<input id="end" type="date" value="${Y+1}-03-19" max="2027-12-31" onchange="recalc()"></label>
+ <label>Дата завершення<input id="end" type="date" value="${Y+1}-03-19" max="${limit}-12-31" onchange="recalc()"></label>
  <label>Курс відкриття, грн<input type="number" id="fx0" value="${fx}" step="any" oninput="recalc()"><small id="fxhint">${fxRateSync(ccy,date)?'З таблиці курсів':'Оцінка за останнім курсом. Перевірте.'}</small></label>
  <label>Стратегія для деталізації<select id="detail" onchange="recalc()"><option value="0">Купити Call</option><option value="1">Продати Put</option><option value="2">Купити Put</option><option value="3">Продати Call</option></select></label></div>
  <div class="two mt">${slider('spot','Ціна на дату завершення',base,.01,base*2)}${slider('strike','Страйк',Math.max(.01,Math.round(base)),.01,2*base)}${slider('premium','Премія за одиницю',round2(base*.05),.01,base*.5)}${slider('contracts','Кількість контрактів',Math.max(1,Math.floor(qty/100)),1,Math.max(10,Math.ceil(qty/50)),1)}${slider('fx1','Курс завершення, грн',fx,.01,Math.max(70,+fx*2),.0001)}<label>Множник<input id="mult" type="number" value="100" min="1" oninput="recalc()"></label>
@@ -2060,7 +2274,7 @@ function recalc(){let rev=++labRev;clearTimeout(timer);$('#result').innerHTML='<
 async function computeLab(rev){
  const x=O[+$('#pos').value],s=k=>$('#'+k).value.trim(),n=k=>s(k)?Number(s(k)):NaN,c=x?.ccy||s('ccy').toUpperCase(),sym=x?.sym||s('sym').toUpperCase(),a=s('start'),b=s('end'),right=n('detail'),mode=s('outcome'),spot=n('spot'),k=n('strike'),q=n('contracts')*n('mult'),fx=n('fx0')
  if(!sym||!/^[A-Z]{3}$/.test(c))throw Error('Вкажіть тикер та валюту.')
- if(!isIsoDate(a)||!isIsoDate(b)||!a.startsWith(Y+'-')||b<a||b>'2027-12-31'||st.trades.some(t=>inPeriod(t)&&t.tradeDate>a))throw Error('Перевірте дати. Початок має бути у звітному році, не раніше останньої угоди.')
+ if(!isIsoDate(a)||!isIsoDate(b)||!a.startsWith(Y+'-')||b<a||b>limit+'-12-31'||st.trades.some(t=>inPeriod(t)&&t.tradeDate>a))throw Error('Перевірте дати. Початок має бути у звітному році, не раніше останньої угоди.')
  if(x&&(!(n('qty')>0&&n('qty')<=x.qty)||!(n('sell')>0)||!(n('sfee')<=0)))throw Error('Вкажіть кількість у межах відкритого лота, ціну продажу та комісію.')
  if(![fx,k,n('premium'),n('contracts'),n('mult'),n('fx1')].every(z=>z>0&&Number.isFinite(z))||!(spot>=0)||!Number.isInteger(n('contracts'))||!Number.isInteger(n('mult'))||!(n('ofee')<=0))throw Error('Перевірте додатні курси, премію та цілу кількість контрактів.')
  const modes=['Купити Call','Продати Put','Купити Put','Продати Call'],cases=[{label:'Без змін',events:[]}]
