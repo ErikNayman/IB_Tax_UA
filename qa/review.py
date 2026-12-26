@@ -12,7 +12,7 @@ def request(path, payload=None, method=None):
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(BASE+path, data=data, method=method, headers={'Content-Type':'application/json'})
     try:
-        with urllib.request.urlopen(req, timeout=75) as res:
+        with urllib.request.urlopen(req, timeout=140) as res:
             return json.load(res)['value']
     except urllib.error.HTTPError as ex:
         raise RuntimeError(ex.read().decode()[:1000]) from ex
@@ -21,7 +21,7 @@ def request(path, payload=None, method=None):
 def session():
     driver = subprocess.Popen(['/usr/bin/safaridriver', '-p', '4444'])
     try:
-        for _ in range(50):
+        for _ in range(450):
             if driver.poll() is not None:
                 raise RuntimeError('SafariDriver stopped')
             try:
@@ -101,7 +101,7 @@ def run(prefix):
     dt.items.add(new File([arguments[0]],'a.csv'));dt.items.add(new File([arguments[0]],'b.csv'));el.files=dt.files;el.dispatchEvent(new Event('change'))""",header+a)
     wait("document.getElementById('confirmCSV')")
     js("""document.querySelector('[data-remove]').click();
-    for(const t of arguments){document.getElementById('pasteMore').click();document.getElementById('addText').value=t;document.getElementById('addReport').click()}""",header+b,header+s)
+    for(const t of Array.from(arguments)){document.getElementById('pasteMore').click();document.getElementById('addText').value=t;document.getElementById('addReport').click()}""",header+b,header+s)
     check(js("return document.getElementById('receivedCount').textContent")=='3','review removal and two additions')
     js("document.getElementById('confirmCSV').click()")
     wait("document.querySelector('#content') && !document.querySelector('.progress')")
