@@ -1,5 +1,18 @@
 #!/bin/bash
 set -euo pipefail
+python3 - <<'STAGE'
+import pathlib,os,plistlib
+base=pathlib.Path.home()/'Library/Developer/CoreSimulator/Devices'/os.environ['UDID']/'data/Containers/Shared/AppGroup'
+for f in base.glob('*/.com.apple.mobile_container_manager.metadata.plist'):
+    ident=plistlib.loads(f.read_bytes()).get("MCMMetadataIdentifier","")
+    if "localstorage" in ident.lower():
+        folder=f.parent/"File Provider Storage"/"Reports"
+        folder.mkdir(parents=True,exist_ok=True)
+        print("Staging",folder)
+        header="Trades,Header,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,Proceeds,Comm/Fee,Code,Realized P/L\n"
+        for i,r in enumerate(["2024-01-02,10,100,-1000,-10,O,0","2025-05-05,10,110,-1100,-10,O,0","2026-01-15,-15,120,1800,-15,C,220"]):
+            (folder/f"Year{2024+i}.csv").write_text(header+"Trades,Data,Stocks,USD,ABC,"+r+"\n")
+STAGE
 mkdir -p HugsTest && cd HugsTest
 if ! ruby -rxcodeproj -e 'puts Xcodeproj::VERSION'; then
   gem install --user-install xcodeproj --no-document
@@ -58,7 +71,7 @@ final class Mobile: XCTestCase {
         continueAfterFailure=false
         let app=XCUIApplication()
         app.launch()
-        sleep(2)
+        sleep(10)
         safari.launch()
         XCUIDevice.shared.system.open(URL(string:"https://eriknayman.github.io/IB_Tax_UA/")!)
         if !safari.wait(for:.runningForeground,timeout:30) {safari.activate()}
@@ -78,7 +91,7 @@ final class Mobile: XCTestCase {
                 press("Browse",tries:2)
                 if find("On My iPhone")==nil && find("HugsTest")==nil {press("Browse",tries:1)}
                 press("On My iPhone",tries:2)
-                press("HugsTest.*",tries:3)
+                if !press("Reports.*",tries:1) {press("HugsTest.*",tries:3)}
             }
             dumpUI("files")
             if find("Year2024.*") != nil {
@@ -102,7 +115,7 @@ final class Mobile: XCTestCase {
                     print("RETRY individual files")
                     press(".*CSV-файли.*")
                     sleep(2)
-                    if find("Year2024.*")==nil {press("Browse",tries:1);press("On My iPhone",tries:1);press("HugsTest.*",tries:1)}
+                    if find("Year2024.*")==nil {press("Browse",tries:1);press("On My iPhone",tries:1);if !press("Reports.*",tries:1) {press("HugsTest.*",tries:1)}}
                     press("Year2024.*")
                     press("Open|Done|Choose",tries:2)
                     sleep(8)
@@ -113,7 +126,7 @@ final class Mobile: XCTestCase {
                     dumpUI("partial")
                     press("Додати історію")
                     sleep(2)
-                    if find("Year\(y).*")==nil {press("Browse",tries:1);press("On My iPhone",tries:1);press("HugsTest.*",tries:1)}
+                    if find("Year\(y).*")==nil {press("Browse",tries:1);press("On My iPhone",tries:1);if !press("Reports.*",tries:1) {press("HugsTest.*",tries:1)}}
                     press("Year\(y).*")
                     press("Open|Done|Choose",tries:2)
                     sleep(8)
@@ -179,7 +192,7 @@ data=pathlib.Path.home()/'Library/Developer/CoreSimulator/Devices'/os.environ['U
 found=[]
 for root,dirs,files in os.walk(data/'Containers'):
     for f in files:
-        if f.startswith('Year202') and f.endswith('.csv'):print('Fixture',f)
+        if f.startswith('Year202') and f.endswith('.csv'):print("Fixture",root,f)
         if 'HUGS' in f and f.endswith('.xlsx'):
             x=pathlib.Path(root)/f
             print("Workbook",x.relative_to(data),x.stat().st_size)
