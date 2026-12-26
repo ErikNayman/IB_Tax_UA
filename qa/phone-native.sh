@@ -52,7 +52,7 @@ final class Mobile: XCTestCase {
         return false
     }
     func dumpUI(_ step:String) {
-        print("STATE",step,String(safari.debugDescription.suffix(4500)))
+        print("STATE",step,String(safari.debugDescription.suffix(step == "import" ? 18000 : 4500)))
     }
     func testDownload() throws {
         continueAfterFailure=false
@@ -88,20 +88,16 @@ final class Mobile: XCTestCase {
                 }
                 press("Open|Done|Choose",tries:2)
                 sleep(4)
+                for i in 0..<35 {
+                    if find("Експорт|Завантажити розрахунок") != nil {imported=true;break}
+                    if i == 8 || i == 20 {safari.swipeDown()}
+                    sleep(1)
+                }
                 dumpUI("import")
-                imported = find("Експорт") != nil || find("Завантажити розрахунок") != nil
                 if imported {print("PASS Files import")}
             }
         }
-        if !imported {
-            print("WARN Files flow not confirmed, checking demo download")
-            press("Cancel|Close",tries:1)
-            XCUIDevice.shared.system.open(URL(string:"https://eriknayman.github.io/IB_Tax_UA/?test=demo")!)
-            sleep(4)
-            if find("Спробувати на прикладі")==nil {safari.swipeUp()}
-            if !press("Спробувати на прикладі"){dumpUI("demo");XCTFail("demo unavailable");return}
-            sleep(2)
-        }
+        if !imported {XCTFail("import did not finish");return}
         if !press("Експорт|Завантажити розрахунок"){safari.swipeDown();XCTAssertTrue(press("Експорт|Завантажити розрахунок"))}
         dumpUI("export")
         XCTAssertTrue(press("Excel.*"))
