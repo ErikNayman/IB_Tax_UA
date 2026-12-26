@@ -52,7 +52,7 @@ final class Mobile: XCTestCase {
         return false
     }
     func dumpUI(_ step:String) {
-        print("STATE",step,String(safari.debugDescription.suffix(step == "import" ? 18000 : 4500)))
+        print("STATE",step,String(safari.debugDescription.suffix(18000)))
     }
     func testDownload() throws {
         continueAfterFailure=false
@@ -83,11 +83,29 @@ final class Mobile: XCTestCase {
             dumpUI("files")
             if find("Year2024.*") != nil {
                 if !press("Select All",tries:1) {
-                    if find("Select") != nil {press("Select",tries:1)}
+                    if find("Select") == nil {
+                        if press("More|More Options|More Actions|Actions|ellipsis.circle|More.*",tries:1) {
+                            dumpUI("menu")
+                            if !press("Select",tries:1) {safari.coordinate(withNormalizedOffset:CGVector(dx:0.1,dy:0.72)).tap()}
+                        }
+                    } else {press("Select",tries:1)}
+                    if !press("Select All",tries:1) {
                     for y in 2024...2026 {press("Year\(y).*",tries:2)}
+                    }
+                    dumpUI("selected")
                 }
                 press("Open|Done|Choose",tries:2)
                 sleep(4)
+                for y in 2025...2026 {
+                    if find("Додати історію") == nil {break}
+                    dumpUI("partial")
+                    press("Додати історію")
+                    sleep(2)
+                    if find("Year\(y).*")==nil {press("Browse",tries:1);press("On My iPhone",tries:1);press("HugsTest.*",tries:1)}
+                    press("Year\(y).*")
+                    press("Open|Done|Choose",tries:2)
+                    sleep(4)
+                }
                 for i in 0..<35 {
                     if find("Експорт|Завантажити розрахунок") != nil {imported=true;break}
                     if i == 8 || i == 20 {safari.swipeDown()}
@@ -140,7 +158,7 @@ RB
 set +e
 xcodebuild -project HugsTest.xcodeproj -scheme HugsTest -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build -parallel-testing-enabled NO test > build.log 2>&1
 status=$?
-grep -E 'TAP |STATE |PASS |WARN |error:|failed|Test Case|Executed|Testing failed|label:|identifier:' build.log | tail -400
+grep -E 'TAP |STATE |PASS |WARN |error:|failed|Test Case|Executed|Testing failed|label:|identifier:' build.log | tail -850
 tail -12 build.log
 set -e
 python3 - <<'PY'
