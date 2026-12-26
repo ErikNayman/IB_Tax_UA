@@ -73,7 +73,7 @@ final class Mobile: XCTestCase {
         app.launch()
         sleep(10)
         safari.launch()
-        XCUIDevice.shared.system.open(URL(string:"http://127.0.0.1:8080/")!)
+        XCUIDevice.shared.system.open(URL(string:"https://eriknayman.github.io/IB_Tax_UA/")!)
         if !safari.wait(for:.runningForeground,timeout:30) {safari.activate()}
         sleep(6)
         for _ in 0..<3 {
