@@ -1,0 +1,19 @@
+name: HUGS Tax Safari smoke test
+on:
+  push:
+    branches: [qa/safari-2027-1]
+    paths: ['.github/workflows/safari-2027-1.yml', 'qa/safari.py']
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check published app in Safari
+        run: |
+          /usr/bin/safaridriver --version
+          python3 -u qa/safari.py
