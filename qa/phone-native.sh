@@ -96,7 +96,19 @@ final class Mobile: XCTestCase {
                 }
                 press("Open|Done|Choose",tries:2)
                 sleep(4)
+                sleep(6)
+                dumpUI("received")
+                if find(".*CSV-файли.*") != nil {
+                    print("RETRY individual files")
+                    press(".*CSV-файли.*")
+                    sleep(2)
+                    if find("Year2024.*")==nil {press("Browse",tries:1);press("On My iPhone",tries:1);press("HugsTest.*",tries:1)}
+                    press("Year2024.*")
+                    press("Open|Done|Choose",tries:2)
+                    sleep(8)
+                }
                 for y in 2025...2026 {
+                    if find("Додати історію") == nil {safari.swipeDown();sleep(2)}
                     if find("Додати історію") == nil {break}
                     dumpUI("partial")
                     press("Додати історію")
@@ -104,7 +116,7 @@ final class Mobile: XCTestCase {
                     if find("Year\(y).*")==nil {press("Browse",tries:1);press("On My iPhone",tries:1);press("HugsTest.*",tries:1)}
                     press("Year\(y).*")
                     press("Open|Done|Choose",tries:2)
-                    sleep(4)
+                    sleep(8)
                 }
                 for i in 0..<35 {
                     if find("Експорт|Завантажити розрахунок") != nil {imported=true;break}
@@ -158,7 +170,7 @@ RB
 set +e
 xcodebuild -project HugsTest.xcodeproj -scheme HugsTest -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build -parallel-testing-enabled NO test > build.log 2>&1
 status=$?
-grep -E 'TAP |STATE |PASS |WARN |error:|failed|Test Case|Executed|Testing failed|label:|identifier:' build.log | tail -850
+grep -E 'RETRY|TAP |STATE |PASS |WARN |error:|failed|Test Case|Executed|Testing failed|label:|identifier:' build.log | tail -1300
 tail -12 build.log
 set -e
 python3 - <<'PY'
